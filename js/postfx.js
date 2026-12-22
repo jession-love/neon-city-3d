@@ -1,0 +1,143 @@
+/* NEON CITY 3D — 后处理管线：线性 HDR 渲染 + 泛光 + 电影调色 + 暗角/颗粒/色散 + FXAA */
+(function (NC) {
+  'use strict';
+
+  const GradeShader = {
+    uniforms: {
+      tDiffuse: { value: null },
+      uTime: { value: 0 },
+      uExp: { value: 0.98 },
+      uVig: { value: 0.34 },
+      uGrain: { value: 0.012 },
+      uCA: { value: 0.0014 },
+      uSat: { value: 1.08 },
+      uCon: { value: 1.06 },
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: [
+      'uniform sampler2D tDiffuse; uniform float uTime, uExp, uVig, uGrain, uCA, uSat, uCon;',
+      'varying vec2 vUv;',
+      'vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }',
+      'vec3 toSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }',
+      'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+      'void main(){',
+      '  vec2 d = vUv - 0.5;',
+      '  float r2 = dot(d, d);',
+      '  vec2 off = d * r2 * uCA;',
+      '  vec3 c;',
+      '  c.r = texture2D(tDiffuse, vUv + off).r;',
+      '  c.g = texture2D(tDiffuse, vUv).g;',
+      '  c.b = texture2D(tDiffuse, vUv - off).b;',
+      '  c *= uExp;',
+      '  c = aces(c);',
+      '  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));',
+      '  vec3 shadowTint = vec3(0.96, 1.00, 1.05);',
+      '  vec3 highTint = vec3(1.04, 1.00, 0.96);',
+      '  c *= mix(shadowTint, highTint, smoothstep(0.05, 0.75, l));',
+      '  c = mix(vec3(l), c, uSat);',
+      '  c = (c - 0.5) * uCon + 0.5;',
+      '  float v = smoothstep(0.35, 0.95, length(d * vec2(1.0, 0.82)) * 1.25);',
+      '  c *= 1.0 - uVig * v;',
+      '  float g = hash(vUv * vec2(1920.0, 1080.0) + fract(uTime) * 97.0) - 0.5;',
+      '  c += g * uGrain * (0.25 + 0.75 * (1.0 - l));',
+      '  gl_FragColor = vec4(toSRGB(clamp(c, 0.0, 1.0)), 1.0);',
+      '}',
+    ].join('\n'),
+  };
+
+  const Q = {
+    bloom: true, bloomStrength: 0.38, bloomRadius: 0.5, bloomThreshold: 0.92,
+    fxaa: true, exposure: 0.98, vignette: 0.34, grain: 0.012, ca: 0.0014, sat: 1.08, con: 1.06,
+    pixelCap: 1.5,
+  };
+
+  let renderer, scene, camera, composer, bloomPass, gradePass, fxaaPass, rt;
+  let ready = false, time = 0, W = 2, H = 2;
+
+  function init(r, s, c) {
+    renderer = r; scene = s; camera = c;
+    if (!THREE.EffectComposer || !THREE.RenderPass || !THREE.ShaderPass || !THREE.UnrealBloomPass || !THREE.FXAAShader) {
+      console.warn('PostFX: composer scripts missing, fallback to direct render');
+      return;
+    }
+    try {
+      W = Math.max(2, innerWidth); H = Math.max(2, innerHeight);
+      const pr = Math.min(renderer.getPixelRatio(), Q.pixelCap);
+      rt = new THREE.WebGLRenderTarget(Math.floor(W * pr), Math.floor(H * pr), {
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat,
+        type: THREE.HalfFloatType, stencilBuffer: false,
+      });
+      rt.texture.encoding = THREE.LinearEncoding;
+      composer = new THREE.EffectComposer(renderer, rt);
+      composer.setPixelRatio(pr);
+      composer.setSize(W, H);
+      composer.addPass(new THREE.RenderPass(scene, camera));
+      bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(W * pr * 0.55, H * pr * 0.55), Q.bloomStrength, Q.bloomRadius, Q.bloomThreshold);
+      bloomPass.enabled = Q.bloom;
+      composer.addPass(bloomPass);
+      gradePass = new THREE.ShaderPass(GradeShader);
+      gradePass.uniforms.uExp.value = Q.exposure;
+      gradePass.uniforms.uVig.value = Q.vignette;
+      gradePass.uniforms.uGrain.value = Q.grain;
+      gradePass.uniforms.uCA.value = Q.ca;
+      gradePass.uniforms.uSat.value = Q.sat;
+      gradePass.uniforms.uCon.value = Q.con;
+      composer.addPass(gradePass);
+      fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
+      fxaaPass.material.uniforms.resolution.value.set(1 / Math.floor(W * pr), 1 / Math.floor(H * pr));
+      fxaaPass.enabled = Q.fxaa;
+      composer.addPass(fxaaPass);
+      // 线性 HDR 管线：材质不做色调映射和编码，统一由 GradePass 做 ACES + sRGB
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputEncoding = THREE.LinearEncoding;
+      ready = true;
+      NC.PostFX.enabled = true;
+    } catch (e) {
+      console.warn('PostFX init failed', e);
+      ready = false; NC.PostFX.enabled = false;
+      try { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputEncoding = THREE.sRGBEncoding; } catch (e2) {}
+    }
+  }
+
+  function setSize(w, h) {
+    W = Math.max(2, w); H = Math.max(2, h);
+    if (!ready) return;
+    const pr = Math.min(renderer.getPixelRatio(), Q.pixelCap);
+    composer.setPixelRatio(pr);
+    composer.setSize(W, H);
+    if (fxaaPass) fxaaPass.material.uniforms.resolution.value.set(1 / Math.floor(W * pr), 1 / Math.floor(H * pr));
+    if (bloomPass) bloomPass.setSize(Math.floor(W * pr * 0.55), Math.floor(H * pr * 0.55));
+  }
+
+  function render(dt) {
+    if (!ready) { renderer.render(scene, camera); return; }
+    time += (dt || 0.016);
+    gradePass.uniforms.uTime.value = time;
+    composer.render(dt || 0.016);
+  }
+
+  function setQuality(q) {
+    if (!ready) return;
+    if (q === 'low') {
+      bloomPass.enabled = false; fxaaPass.enabled = false; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1));
+    } else if (q === 'mid') {
+      bloomPass.enabled = true; fxaaPass.enabled = true; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.25));
+      bloomPass.strength = Q.bloomStrength * 0.85;
+    } else {
+      bloomPass.enabled = true; fxaaPass.enabled = true; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), Q.pixelCap));
+      bloomPass.strength = Q.bloomStrength;
+    }
+    setSize(W, H);
+  }
+
+  function setExposure(v) {
+    Q.exposure = v;
+    if (gradePass) gradePass.uniforms.uExp.value = v;
+    if (renderer) renderer.toneMappingExposure = v;
+  }
+  function setSat(v) {
+    Q.sat = v;
+    if (gradePass) gradePass.uniforms.uSat.value = v;
+  }
+  NC.PostFX = { enabled: false, Q: Q, init: init, render: render, setSize: setSize, setQuality: setQuality, setExposure: setExposure, setSat: setSat };
+})(window.NC = window.NC || {});

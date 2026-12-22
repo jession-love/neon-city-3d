@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>星城长沙 3D · CHANGSHA</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #07090f; color: #eef2ff;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; cursor: crosshair; }
+  .hidden { display: none !important; }
+
+  /* ---------------- HUD ---------------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .hud-tl { position: absolute; left: 22px; top: 20px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  .money { font-size: 40px; font-weight: 800; letter-spacing: 0.5px; color: #7dffb2; font-family: Consolas, "Segoe UI", monospace;
+    text-shadow: 0 0 18px rgba(70, 255, 160, 0.45), 0 2px 0 rgba(0,0,0,0.5); line-height: 1; }
+  .money .cur { font-size: 26px; opacity: 0.8; margin-right: 2px; }
+  .stars { display: flex; gap: 3px; font-size: 22px; line-height: 1; }
+  .stars span { color: rgba(255,255,255,0.16); text-shadow: 0 1px 2px rgba(0,0,0,0.6); transition: color 0.2s, transform 0.2s; }
+  .stars span.on { color: #ffd84a; text-shadow: 0 0 12px rgba(255, 200, 50, 0.8); }
+  .hp { display: flex; align-items: center; gap: 8px; background: rgba(8, 11, 20, 0.62); border: 1px solid rgba(255,255,255,0.1);
+    padding: 7px 12px; border-radius: 10px; backdrop-filter: blur(6px); }
+  .hp-label { font-size: 11px; font-weight: 800; letter-spacing: 1.5px; color: #ff9aa8; }
+  .hp-bar { width: 170px; height: 9px; border-radius: 6px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .hp-bar i { display: block; height: 100%; width: 100%; border-radius: 6px; background: linear-gradient(90deg, #ff4d6d, #ff8f6b); transition: width 0.15s linear; }
+  .hp-num { font-size: 12px; font-weight: 700; color: #ffd7dc; min-width: 26px; text-align: right; font-family: Consolas, monospace; }
+  .tag { font-size: 11px; letter-spacing: 1px; padding: 4px 10px; border-radius: 20px; background: rgba(20, 190, 175, 0.2);
+    border: 1px solid rgba(60, 230, 215, 0.45); color: #7ff3e8; font-weight: 700; }
+
+  .hud-tr { position: absolute; right: 22px; top: 20px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  #minimap { width: 176px; height: 176px; border-radius: 16px; border: 2px solid rgba(255,255,255,0.22);
+    box-shadow: 0 8px 28px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(0,0,0,0.4); background: #0c1220; }
+  .district { font-size: 11px; letter-spacing: 2.5px; font-weight: 700; color: rgba(255,255,255,0.72); text-shadow: 0 1px 3px rgba(0,0,0,0.8); }
+
+  .hud-top { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .mission { background: rgba(10, 13, 24, 0.72); border: 1px solid rgba(255, 214, 90, 0.45); border-radius: 12px; padding: 9px 18px 11px;
+    min-width: 280px; text-align: center; backdrop-filter: blur(8px); box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
+  .mission .mtxt { font-size: 14px; font-weight: 700; color: #ffe9a8; letter-spacing: 0.3px; }
+  .mission .mtimer { height: 5px; margin-top: 7px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
+  .mission .mtimer i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ffd84a, #ff9f43); border-radius: 4px; }
+  .mission.deliver { border-color: rgba(90, 240, 220, 0.5); }
+  .mission.deliver .mtxt { color: #a9fff4; }
+  .mission.deliver .mtimer i { background: linear-gradient(90deg, #4ff0dd, #4aa8ff); }
+
+  #notes { position: absolute; left: 50%; top: 118px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .note { padding: 7px 16px; border-radius: 20px; background: rgba(8, 11, 20, 0.78); border: 1px solid rgba(255,255,255,0.14);
+    font-size: 14px; font-weight: 700; letter-spacing: 0.3px; animation: noteIn 0.25s ease-out; backdrop-filter: blur(6px); white-space: nowrap; }
+  .note.out { opacity: 0; transform: translateY(-8px); transition: all 0.4s ease; }
+  @keyframes noteIn { from { opacity: 0; transform: translateY(10px) scale(0.94); } to { opacity: 1; transform: none; } }
+
+  .hud-br { position: absolute; right: 26px; bottom: 24px; text-align: right; }
+  .speedo { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
+  #speedNum { font-size: 62px; font-weight: 800; font-style: italic; line-height: 0.95; color: #ffffff; font-family: Consolas, "Segoe UI", monospace;
+    text-shadow: 0 0 22px rgba(120, 200, 255, 0.45), 0 3px 0 rgba(0,0,0,0.45); }
+  .unit { font-size: 13px; font-weight: 800; letter-spacing: 2px; color: rgba(255,255,255,0.65); }
+  .car-name { margin-top: 4px; font-size: 13px; letter-spacing: 2px; font-weight: 700; color: #9fe8ff; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+
+  .hud-bl { position: absolute; left: 22px; bottom: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: rgba(255,255,255,0.82);
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9); line-height: 1.5; }
+  .hud-bl b { display: inline-block; min-width: 20px; padding: 1px 6px; margin-right: 5px; border-radius: 5px; background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.25); font-family: Consolas, monospace; font-size: 11px; text-align: center; color: #fff; }
+  .hud-bl .row { display: flex; gap: 14px; flex-wrap: wrap; }
+
+  #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity 0.15s; --gap: 6px; }
+  #cross.on { opacity: 0.96; }
+  #cross b, #cross s, #cross u, #cross em { position: absolute; display: block; background: #fff; border-radius: 1px;
+    box-shadow: 0 0 3px rgba(0,0,0,0.95), 0 0 1px rgba(0,0,0,1); transition: opacity 0.08s; }
+  #cross b { left: -1px; top: calc(-1 * var(--gap) - 9px); width: 2px; height: 9px; }
+  #cross s { left: -1px; top: var(--gap); width: 2px; height: 9px; }
+  #cross u { top: -1px; left: calc(-1 * var(--gap) - 9px); width: 9px; height: 2px; }
+  #cross em { top: -1px; left: var(--gap); width: 9px; height: 2px; }
+  #cross i { position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(0,0,0,0.9); }
+  #cross.reloading b, #cross.reloading s, #cross.reloading u, #cross.reloading em { opacity: 0.25; }
+  #cross.reloading i { background: #ffd166; box-shadow: 0 0 8px #ffd166; }
+  #hitmark { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+  #hitmark b { position: absolute; left: 0; top: 0; width: 10px; height: 2.5px; border-radius: 1px; background: #fff; opacity: 0;
+    box-shadow: 0 0 4px rgba(0,0,0,0.95); transition: opacity 0.06s; }
+  #hitmark b:nth-child(1) { transform: translate(5px, -6px) rotate(-45deg); }
+  #hitmark b:nth-child(2) { transform: translate(-15px, -6px) rotate(45deg); }
+  #hitmark b:nth-child(3) { transform: translate(5px, 3.5px) rotate(45deg); }
+  #hitmark b:nth-child(4) { transform: translate(-15px, 3.5px) rotate(-45deg); }
+  #hitmark.on b { opacity: 1; }
+  #hitmark.head b { background: #ff4b4b; box-shadow: 0 0 6px rgba(255, 60, 60, 0.8); }
+  #hitmark.kill b { width: 13px; height: 3px; }
+  #hitmark.kill b:nth-child(1) { transform: translate(6px, -7px) rotate(-45deg); }
+  #hitmark.kill b:nth-child(2) { transform: translate(-19px, -7px) rotate(45deg); }
+  #hitmark.kill b:nth-child(3) { transform: translate(6px, 4px) rotate(45deg); }
+  #hitmark.kill b:nth-child(4) { transform: translate(-19px, 4px) rotate(-45deg); }
+
+  #lockHint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); padding: 8px 18px; border-radius: 22px;
+    background: rgba(8, 11, 20, 0.72); border: 1px solid rgba(255,255,255,0.16); font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.85);
+    animation: pulse 2s infinite; backdrop-filter: blur(6px); pointer-events: none; }
+  @keyframes pulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+
+  #dmg { position: fixed; inset: 0; pointer-events: none; z-index: 9; opacity: 0; transition: opacity 0.25s;
+    background: radial-gradient(ellipse at center, rgba(255, 40, 60, 0) 45%, rgba(255, 30, 50, 0.55) 100%); }
+  #dmg.on { opacity: 1; transition: opacity 0.05s; }
+
+
+  /* ---------------- 武器 / 商店 / 手机 / 武器轮盘 ---------------- */
+  .weapon-box { display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; margin-bottom: 2px; text-shadow: 0 1px 4px rgba(0,0,0,0.85); }
+  #weaponName { font-size: 14px; font-weight: 800; letter-spacing: 1px; color: #ffe6a8; }
+  .ammo { font-size: 26px; font-weight: 800; font-family: Consolas, monospace; color: #fff; }
+  .radio-name { font-size: 11px; letter-spacing: 1.5px; color: #8be9ff; margin-bottom: 5px; text-shadow: 0 1px 4px rgba(0,0,0,0.85); }
+  #wheel { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 14px; background: rgba(4,6,12,0.5); backdrop-filter: blur(5px); }
+  .wslot { width: 140px; padding: 16px 10px 13px; border-radius: 14px; background: rgba(16,20,34,0.92); border: 2px solid rgba(255,255,255,0.14); text-align: center; transition: all 0.15s; }
+  .wslot.sel { border-color: #ffd84a; box-shadow: 0 0 26px rgba(255,216,74,0.45); transform: translateY(-5px); }
+  .wslot .wk { font-size: 10px; color: rgba(255,255,255,0.45); font-family: Consolas, monospace; }
+  .wslot .wn { font-size: 15px; font-weight: 800; margin-top: 6px; color: #fff; }
+  .wslot .wa { font-size: 12px; color: #9fe8ff; margin-top: 4px; font-family: Consolas, monospace; }
+  #shop { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(4,6,12,0.55); backdrop-filter: blur(3px); }
+  .panel { width: min(470px, 92vw); max-height: 88vh; overflow-y: auto; background: rgba(12,16,28,0.97); border: 1px solid rgba(255,255,255,0.16); border-radius: 18px; padding: 16px 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+  .panel h3 { font-size: 20px; letter-spacing: 2px; margin-bottom: 4px; color: #ffe1b8; }
+  .panel .psub { font-size: 12px; color: rgba(255,255,255,0.55); margin-bottom: 12px; }
+  .pitem { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; border-radius: 10px; background: rgba(255,255,255,0.05); margin-bottom: 5px; font-size: 13px; }
+  .pitem button { cursor: pointer; border: none; padding: 7px 14px; border-radius: 8px; font-weight: 800; font-family: inherit; font-size: 12.5px; color: #150a14; background: linear-gradient(100deg, #ffd84a, #ff9a4c); }
+  .pitem button:disabled { opacity: 0.32; cursor: default; }
+  .pclose { margin-top: 6px; width: 100%; cursor: pointer; border: 1px solid rgba(255,255,255,0.25); background: transparent; color: #fff; padding: 9px; border-radius: 10px; font-family: inherit; font-weight: 700; letter-spacing: 2px; }
+  #phone { position: fixed; right: 30px; top: 50%; transform: translateY(-50%); z-index: 22; width: 256px; border-radius: 26px; padding: 18px 18px 12px; background: linear-gradient(160deg, #101a2e, #0a0f1c); border: 2px solid rgba(120,200,255,0.35); box-shadow: 0 18px 50px rgba(0,0,0,0.6); }
+  #phone .pt { font-size: 11px; letter-spacing: 2px; color: #8be9ff; display: flex; justify-content: space-between; }
+  #phone .pclock { font-size: 34px; font-weight: 800; font-family: Consolas, monospace; margin: 4px 0 4px; }
+  #phone .prow { font-size: 12.5px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: space-between; gap: 10px; color: rgba(255,255,255,0.75); }
+  #phone .prow b { color: #ffe1b8; font-weight: 700; text-align: right; }
+
+  /* ---------------- WASTED ---------------- */
+  #wasted { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(20, 0, 4, 0.35), rgba(10, 0, 2, 0.82)); backdrop-filter: grayscale(0.8) blur(1px); }
+  .wasted-title { font-size: clamp(64px, 12vw, 150px); font-weight: 900; font-style: italic; letter-spacing: 6px; color: #ff3b52;
+    text-shadow: 0 0 40px rgba(255, 40, 70, 0.75), 0 6px 0 rgba(0,0,0,0.55); animation: wastedIn 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+  .wasted-sub { margin-top: 10px; font-size: 18px; letter-spacing: 4px; color: rgba(255,255,255,0.82); }
+  @keyframes wastedIn { from { transform: scale(1.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+  /* ---------------- MENU ---------------- */
+  #menu { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; overflow-y: auto;
+    background: linear-gradient(100deg, rgba(6, 8, 18, 0.94) 0%, rgba(8, 10, 24, 0.78) 34%, rgba(10, 8, 26, 0.12) 62%, rgba(10, 8, 26, 0) 100%); }
+  .menu-inner { margin-left: clamp(24px, 6vw, 96px); max-width: 580px; padding: 10px 0; }
+  .logo { font-size: clamp(38px, 5vw, 68px); font-weight: 900; font-style: italic; line-height: 0.92; letter-spacing: 2px;
+    background: linear-gradient(100deg, #ff4fa3 0%, #ff8a4c 42%, #ffd84a 62%, #4fe8ff 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 26px rgba(255, 90, 160, 0.35)); }
+  .logo small { display: block; font-size: 0.25em; font-style: normal; letter-spacing: 7px; font-weight: 800; -webkit-text-fill-color: #9fe8ff; margin-top: 8px; }
+  .sub { margin-top: 8px; font-size: clamp(14px, 1.4vw, 18px); letter-spacing: 7px; font-weight: 700; color: #ffe1b8; opacity: 0.92; }
+  .tagline { margin-top: 10px; font-size: 12.5px; line-height: 1.6; color: rgba(235, 240, 255, 0.84); max-width: 520px; }
+  .feats { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; max-width: 560px; }
+  .feat { display: flex; align-items: center; gap: 7px; font-size: 12px; color: rgba(235, 240, 255, 0.9); font-weight: 600; }
+  .feat i { width: 7px; height: 7px; border-radius: 50%; background: #4fe8ff; box-shadow: 0 0 10px #4fe8ff; flex: none; }
+  .feat:nth-child(2n) i { background: #ff5fa8; box-shadow: 0 0 10px #ff5fa8; }
+  .keys { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 11.5px; color: rgba(230, 236, 255, 0.78); max-width: 540px; }
+  .keys b { display: inline-block; padding: 2px 7px; margin-right: 5px; border-radius: 5px; background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.22); font-family: Consolas, monospace; font-size: 11.5px; color: #fff; }
+  #startBtn { margin-top: 14px; pointer-events: auto; cursor: pointer; border: none; outline: none; padding: 11px 40px; border-radius: 14px;
+    font-size: 17px; font-weight: 800; letter-spacing: 4px; color: #150a14; font-family: inherit;
+    background: linear-gradient(100deg, #ffd84a, #ff8a4c 55%, #ff4fa3); box-shadow: 0 10px 34px rgba(255, 110, 110, 0.42), inset 0 1px 0 rgba(255,255,255,0.5);
+    transition: transform 0.15s, box-shadow 0.15s, filter 0.15s; }
+  #startBtn:hover { transform: translateY(-2px) scale(1.03); filter: brightness(1.08); box-shadow: 0 16px 42px rgba(255, 110, 110, 0.55), inset 0 1px 0 rgba(255,255,255,0.5); }
+  #startBtn:active { transform: translateY(0) scale(0.98); }
+  .foot { margin-top: 10px; font-size: 10.5px; color: rgba(200, 210, 235, 0.5); line-height: 1.5; max-width: 540px; }
+  #loading { position: fixed; inset: 0; z-index: 50; background: #07090f; display: flex; align-items: center; justify-content: center;
+    font-size: 16px; letter-spacing: 4px; color: #9fe8ff; }
+  @media (max-width: 820px) {
+    .feats { grid-template-columns: 1fr; } .hud-bl { display: none; } #minimap { width: 128px; height: 128px; }
+    #speedNum { font-size: 42px; } .money { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+
+<div id="dmg"></div>
+
+<div id="hud" class="hidden">
+  <div class="hud-tl">
+    <div class="money"><span class="cur">$</span><span id="money">0</span></div>
+    <div id="stars" class="stars"></div>
+    <div class="hp"><span class="hp-label">HP</span><div class="hp-bar"><i id="hpFill"></i></div><span id="hpNum" class="hp-num">100</span></div>
+    <div id="modeTag" class="tag">步行</div>
+  </div>
+  <div class="hud-tr">
+    <canvas id="minimap" width="176" height="176"></canvas>
+    <div id="district" class="district">长沙 · 湘江两岸</div>
+    <div id="envInfo" class="district" style="letter-spacing:1px">18:24 · 黄昏 · 晴</div>
+  </div>
+  <div class="hud-top">
+    <div id="missionBar" class="mission hidden"><div id="missionText" class="mtxt"></div><div class="mtimer"><i id="missionFill"></i></div></div>
+  </div>
+  <div id="notes"></div>
+  <div class="hud-br">
+    <div class="weapon-box"><span id="weaponName">手枪</span><span id="ammoNum" class="ammo">48 发</span></div>
+    <div id="radioName" class="radio-name hidden">♪ FM 98.6</div>
+    <div class="speedo"><div id="speedNum">0</div><div class="unit">KM/H</div></div>
+    <div id="carName" class="car-name">步行</div>
+  </div>
+  <div class="hud-bl">
+    <div class="row"><span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>开火</span><span><b>右键</b>举枪</span><span><b>R</b>换弹</span></div>
+    <div class="row"><span><b>F</b>上下车 / 抢车</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span><span><b>1-4 / 滚轮</b>武器</span><span><b>Tab</b>武器轮盘</span></div>
+    <div class="row"><span><b>E</b>商店互动</span><span><b>N</b>手机</span><span><b>[ ]</b>车载电台</span><span><b>T</b>时间</span><span><b>Y</b>天气</span><span><b>Backspace</b>重新开始</span></div>
+  </div>
+  <div id="cross"><i></i><b></b><s></s><u></u><em></em></div>
+  <div id="hitmark"><b></b><b></b><b></b><b></b></div>
+  <div id="lockHint" class="hidden">点击画面锁定鼠标视角 · ESC 释放</div>
+</div>
+
+<div id="wasted" class="hidden">
+  <div class="wasted-title">WASTED</div>
+  <div class="wasted-sub">正在送往医院… 医疗费 15%</div>
+</div>
+
+
+<div id="wheel" class="hidden">
+  <div class="wslot" data-k="fist"><div class="wk">1</div><div class="wn">徒手</div><div class="wa">近战</div></div>
+  <div class="wslot" data-k="pistol"><div class="wk">2</div><div class="wn">手枪</div><div class="wa">48 发</div></div>
+  <div class="wslot" data-k="smg"><div class="wk">3</div><div class="wn">冲锋枪</div><div class="wa">未拥有</div></div>
+  <div class="wslot" data-k="shotgun"><div class="wk">4</div><div class="wn">霰弹枪</div><div class="wa">未拥有</div></div>
+</div>
+
+<div id="shop" class="hidden"><div class="panel" id="shopPanel"></div></div>
+
+<div id="phone" class="hidden">
+  <div class="pt"><span>XINGCHENG PHONE</span><span id="phoneSig">5G</span></div>
+  <div class="pclock" id="phoneClock">19:30</div>
+  <div class="prow"><span>当前位置</span><b id="phoneDist">五一广场</b></div>
+  <div class="prow"><span>通缉等级</span><b id="phoneWanted">无</b></div>
+  <div class="prow"><span>现金</span><b id="phoneCash">$0</b></div>
+  <div class="prow"><span>武器</span><b id="phoneWeapon">手枪</b></div>
+  <div class="prow"><span>电台</span><b id="phoneRadio">关闭</b></div>
+  <div class="prow" style="border:none"><span>提示</span><b>N 关闭手机</b></div>
+</div>
+
+<div id="menu" class="hidden">
+  <div class="menu-inner">
+    <div class="logo">长沙<small>CHANGSHA 3D</small></div>
+    <div class="sub">星城 · 第三人称开放世界</div>
+    <p class="tagline">按真实地图 1:1 还原长沙核心城区：约 9 公里见方的真实路网与 1 万余栋建筑轮廓全部来自 OpenStreetMap 实测数据，1 个游戏单位 = 1 米。湘江穿城而过，橘子洲卧于江心；西岸是岳麓山、岳麓书院与大学城，东岸是五一广场、452 米国金中心与黄兴路步行街。抢一辆车、踩下油门，从橘子洲大桥一路开到银盆岭大桥，在五一大道漂移甩尾，或者和警察在湘江两岸来一场追逐。</p>
+    <div class="feats" style="max-width:560px">
+      <div class="feat"><i></i>真实路网 · 1 万余栋建筑 1:1 还原</div>
+      <div class="feat"><i></i>湘江 · 橘子洲 · 青年毛泽东雕塑</div>
+      <div class="feat"><i></i>岳麓山 · 岳麓书院 · 爱晚亭</div>
+      <div class="feat"><i></i>五一广场 · 452m 国金中心 · 黄兴路</div>
+      <div class="feat"><i></i>杜甫江阁 · 天心阁 · 火宫殿</div>
+      <div class="feat"><i></i>长沙火车站火炬 · 贺龙体育场 · 摩天轮</div>
+      <div class="feat"><i></i>省博物馆 · 烈士塔 · 开福寺 · 中山亭</div>
+      <div class="feat"><i></i>通缉追捕 · 警车合围 · 4 星警用直升机</div>
+      <div class="feat"><i></i>手枪 / 冲锋枪 / 霰弹枪 · 弹匣换弹 · 爆头反馈</div>
+      <div class="feat"><i></i>骨骼动画人物 · 公交站/长椅/花坛街景</div>
+      <div class="feat"><i></i>快递 / 出租 / 加急文件 多种差事</div>
+      <div class="feat"><i></i>武装国度 · 星城理发 · 潮流服饰</div>
+      <div class="feat"><i></i>手机 · 车载电台 · 昼夜黄昏氛围</div>
+    </div>
+    <div class="keys">
+      <span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>攻击</span>
+      <span><b>F</b>上下车 / 抢车</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span>
+      <span><b>右键</b>举枪</span><span><b>1-4 / 滚轮</b>切换武器</span><span><b>Tab</b>武器轮盘</span>
+      <span><b>E</b>商店</span><span><b>N</b>手机</span><span><b>[ ]</b>电台</span><span><b>R</b>换弹</span><span><b>Backspace</b>重开</span>
+    </div>
+    <button id="startBtn">开始游戏</button>
+    <div class="foot">原创致敬作品，与 Rockstar Games 及《Grand Theft Auto》系列无关。城市数据来自 © OpenStreetMap contributors（ODbL），建筑高度与地标造型为艺术化近似。建议电脑端 Chrome / Edge 全屏游玩，点击画面后鼠标将被锁定用于转动视角（ESC 释放）。</div>
+  </div>
+</div>
+
+<div id="loading">正在加载长沙真实城市数据…</div>
+
+<script src="three.min.js"></script>
+<script src="js/lib/post/CopyShader.js"></script>
+<script src="js/lib/post/LuminosityHighPassShader.js"></script>
+<script src="js/lib/post/FXAAShader.js"></script>
+<script src="js/lib/post/Pass.js"></script>
+<script src="js/lib/post/MaskPass.js"></script>
+<script src="js/lib/post/ShaderPass.js"></script>
+<script src="js/lib/post/EffectComposer.js"></script>
+<script src="js/lib/post/RenderPass.js"></script>
+<script src="js/lib/post/UnrealBloomPass.js"></script>
+<script src="js/lib/GLTFLoader.js"></script>
+<script src="js/lib/MeshoptDecoder.js"></script>
+<script src="js/lib/SkeletonUtils.js"></script>
+<script src="js/util.js"></script>
+<script src="js/models.js"></script>
+<script src="js/changsha.js"></script>
+<script src="js/citydata.js"></script>
+<script src="js/osmheroes.js"></script>
+<script src="js/osmworld.js"></script>
+<script src="assets/rb-data.js"></script>
+<script src="assets/props-data.js"></script>
+<script src="js/chars.js"></script>
+<script src="js/props.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/postfx.js"></script>
+<script src="js/env.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

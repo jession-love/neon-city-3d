@@ -1,0 +1,333 @@
+/* NEON CITY 3D — 车辆物理 / 行人 */
+(function (NC) {
+  'use strict';
+
+  // ======================= 车辆 =======================
+  class Vehicle {
+    constructor(type, color, x, z, angle, opts) {
+      opts = opts || {};
+      this.type = type;
+      this.mesh = NC.makeCar(type, color);
+      this.spec = this.mesh.userData.spec;
+      this.x = x; this.z = z; this.angle = angle;
+      this.vx = 0; this.vz = 0; this.speed = 0;
+      this.steer = 0; this.steerInput = 0; this.throttle = 0; this.brake = 0; this.handbrake = false; this.reverse = false;
+      this.hp = this.spec.hp; this.dead = false; this.deadT = 0;
+      this.driver = opts.driver || 'none';
+      this.ai = opts.ai || null;
+      this.wallCd = 0; this.wheelSpin = 0; this.braking = false;
+      this.smokeT = 0; this.fireT = 0; this.copOut = false;
+      this.sirenT = Math.random() * 3;
+      this.hitFlash = 0;
+      this.sync(0);
+    }
+
+    sync(dt) {
+      const m = this.mesh, S = this.spec, u = m.userData;
+      m.position.set(this.x, 0, this.z);
+      m.rotation.y = this.angle;
+      m.rotation.z = NC.clamp(-this.steer * Math.abs(this.speed) * 0.0045, -0.09, 0.09);
+      this.wheelSpin += this.speed * dt / S.wr;
+      for (let i = 0; i < u.wheels.length; i++) u.wheels[i].rotation.x = this.wheelSpin;
+      for (let i = 0; i < u.fronts.length; i++) u.fronts[i].rotation.y = this.steer * 0.52;
+      const b = (this.braking || this.handbrake) ? 3.6 : 1.5;
+      u.tailMats[0].emissiveIntensity = b;
+    }
+
+    physics(dt) {
+      if (this.dead) return;
+      const S = this.spec;
+      this.wallCd = Math.max(0, this.wallCd - dt);
+      // 转向平滑
+      this.steer += (this.steerInput - this.steer) * Math.min(1, dt * 7);
+
+      const fx = Math.sin(this.angle), fz = Math.cos(this.angle);
+      const lx = Math.cos(this.angle), lz = -Math.sin(this.angle); // 局部“左”方向
+      let vF = this.vx * fx + this.vz * fz;   // 前向速度
+      let vL = this.vx * lx + this.vz * lz;   // 侧向滑移速度
+      const acc = S.acc;
+
+      if (this.throttle > 0) {
+        vF += acc * this.throttle * dt * (vF < -0.5 ? 1.7 : 1);
+      }
+      if (this.brake > 0) {
+        if (vF > 0.4) vF -= acc * 1.7 * this.brake * dt;
+        else if (this.reverse) vF -= acc * 0.62 * this.brake * dt;
+      }
+      // 阻力
+      const drag = this.handbrake ? 2.4 : 0.5;
+      vF -= vF * drag * dt;
+      if (this.throttle <= 0 && this.brake <= 0) {
+        const roll = (this.handbrake ? 9 : 2.6) * dt;
+        vF -= Math.sign(vF) * Math.min(Math.abs(vF), roll);
+      }
+      vF = NC.clamp(vF, -S.vmax * 0.38, S.vmax);
+      // 侧向抓地：手刹时抓地骤降 → 漂移
+      const grip = this.handbrake ? 1.5 : S.grip;
+      vL -= vL * Math.min(1, grip * dt);
+
+      // 转向角速度（自行车模型近似）
+      const spd = Math.abs(vF);
+      const sf = Math.min(1, spd / 7) * (1 - 0.52 * Math.min(1, spd / S.vmax));
+      const yawRate = this.steer * 2.25 * sf * (vF < -0.2 ? -1 : 1) * (this.handbrake ? 1.45 : 1);
+      this.angle += yawRate * dt;
+      this.yawRate = yawRate;
+
+      // 以旧角度合成世界速度（保持侧滑矢量），再推进位置
+      this.vx = fx * vF + lx * vL;
+      this.vz = fz * vF + lz * vL;
+      this.x += this.vx * dt;
+      this.z += this.vz * dt;
+      this.speed = vF;
+
+      this.collideWorld();
+      this.sync(dt);
+    }
+
+    collideWorld() {
+      const S = this.spec, r = 1.12;
+      const px0 = this.x, pz0 = this.z;
+      const fx = Math.sin(this.angle), fz = Math.cos(this.angle);
+      const off = S.l * 0.27;
+      const pts = [{ x: this.x + fx * off, z: this.z + fz * off }, { x: this.x - fx * off, z: this.z - fz * off }];
+      let hitPower = 0, hx = 0, hz = 0;
+      const A = NC.queryAABBs ? NC.queryAABBs(this.x - 7, this.z - 7, this.x + 7, this.z + 7) : NC.WORLD.aabbs;
+      for (let k = 0; k < 2; k++) {
+        const p = pts[k];
+        for (let i = 0; i < A.length; i++) {
+          const b = A[i];
+          const cx = NC.clamp(p.x, b.x0, b.x1), cz = NC.clamp(p.z, b.z0, b.z1);
+          let dx = p.x - cx, dz = p.z - cz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= r * r) continue;
+          let nx, nz, pen, d = Math.sqrt(d2);
+          if (d > 1e-4) { nx = dx / d; nz = dz / d; pen = r - d; }
+          else {
+            const dl = p.x - b.x0, dr = b.x1 - p.x, dn = p.z - b.z0, df = b.z1 - p.z;
+            const m = Math.min(dl, dr, dn, df);
+            if (m === dl) { nx = -1; nz = 0; pen = dl + r; }
+            else if (m === dr) { nx = 1; nz = 0; pen = dr + r; }
+            else if (m === dn) { nx = 0; nz = -1; pen = dn + r; }
+            else { nx = 0; nz = 1; pen = df + r; }
+          }
+          this.x += nx * pen; this.z += nz * pen; p.x += nx * pen; p.z += nz * pen;
+          const vn = this.vx * nx + this.vz * nz;
+          if (vn < 0) {
+            hitPower = Math.max(hitPower, -vn);
+            this.vx -= nx * vn * 1.22; this.vz -= nz * vn * 1.22;
+            this.vx *= 0.84; this.vz *= 0.84;
+            hx = cx; hz = cz;
+          }
+        }
+      }
+      const B = NC.BOUNDS;
+      if (this.x > B.x1) { this.x = B.x1; if (this.vx > 0) this.vx = -this.vx * 0.25; }
+      if (this.x < B.x0) { this.x = B.x0; if (this.vx < 0) this.vx = -this.vx * 0.25; }
+      if (this.z > B.z1) { this.z = B.z1; if (this.vz > 0) this.vz = -this.vz * 0.25; }
+      if (this.z < B.z0) { this.z = B.z0; if (this.vz < 0) this.vz = -this.vz * 0.25; }
+      // 落水保护：退回上一帧位置
+      if (NC.inWater && NC.inWater(this.x, this.z)) { this.x = px0; this.z = pz0; this.vx *= -0.2; this.vz *= -0.2; }
+
+      if (hitPower > 5.5) {
+        NC.particles.sparks(hx, 0.6, hz, Math.min(14, 3 + Math.floor(hitPower)));
+        if (hitPower > 7.5 && this.wallCd <= 0) {
+          this.wallCd = 0.4;
+          const dmg = (hitPower - 6) * 1.0;
+          this.hp -= dmg;
+          if (this.driver === 'player') {
+            NC.game.shake = Math.max(NC.game.shake, Math.min(9, hitPower * 0.28));
+            NC.audio.crash(Math.min(1, hitPower / 30));
+            NC.game.damagePlayer(Math.min(14, dmg * 0.5), this.x, this.z, false, '碰撞');
+          } else if (this.driver === 'traffic' || this.driver === 'police') {
+            this.aiSpeedCut = 0.5;
+          }
+          if (this.hp <= 0) this.explode();
+        }
+      }
+    }
+
+    damage(a) {
+      if (this.dead) return;
+      this.hp -= a;
+      if (this.hp <= 0) this.explode();
+    }
+
+    explode() {
+      if (this.dead) return;
+      this.dead = true; this.hp = 0; this.deadT = 0;
+      const wasDriver = this.driver;
+      this.driver = 'none'; this.ai = null; this.throttle = 0; this.brake = 0; this.handbrake = true; this.steerInput = 0;
+      this.speed = 0; this.vx = 0; this.vz = 0;
+      NC.particles.explosion(this.x, 1.3, this.z);
+      NC.audio.explode();
+      const d = Math.hypot(this.x - NC.game.focusX(), this.z - NC.game.focusZ());
+      NC.game.shake = Math.max(NC.game.shake, NC.clamp(20 - d * 0.14, 0, 15));
+      // 焦黑残骸
+      const u = this.mesh.userData;
+      u.paint.color.setHex(0x1b1b20); u.paint.roughness = 1; u.paint.metalness = 0;
+      for (let i = 0; i < u.tailMats.length; i++) u.tailMats[i].emissiveIntensity = 0;
+      u.headMat.emissiveIntensity = 0;
+      if (u.lightBar) { u.lightBar.redM.color.setHex(0x220608); u.lightBar.blueM.color.setHex(0x060a22); }
+      this.sync(0);
+      NC.game.onVehicleExploded(this, wasDriver);
+    }
+  }
+  NC.Vehicle = Vehicle;
+
+  // ======================= 行人 / 警察 =======================
+
+  class Ped {
+    constructor(scene, cfg, look) {
+      this.ch = (NC.Chars && NC.Chars.ready) ? NC.Chars.make(look || NC.Chars.randomLook(), 1.72 + Math.random() * 0.14) : null;
+      this.mesh = this.ch ? this.ch.holder : NC.makeHuman(cfg || {});
+      this.mesh.visible = false;
+      scene.add(this.mesh);
+      this.cfg = cfg || {};
+      this.x = 0; this.z = 0; this.angle = 0; this.phase = Math.random() * 6;
+      this.hp = 34; this.maxHp = 34; this.dead = false; this.deadT = 0;
+      this.state = 'walk';       // walk | flee | cop
+      this.isCop = false;
+      this.panicT = 0;
+      this.shootT = 1.2;
+      this.bx = 0; this.bz = 0; this.t = 0; this.dir = 1;
+      this.knockVx = 0; this.knockVz = 0; this.fall = 0;
+      this.remove = false;
+      this.hx = 24; this.hz = 24;
+      this.per = 4 * (this.hx + this.hz);
+      this.walkClip = NC.pick(['walk', 'walk2', 'walk3']);
+      this.idleClip = Math.random() < 0.5 ? 'idle' : 'idle2';
+      this.deathClip = Math.random() < 0.72 ? 'death1' : 'death2';
+      this.hitT = 0; this.shootAnimT = 0;
+    }
+
+    setBlock(bx, bz, t, dir, hx, hz) {
+      this.bx = bx; this.bz = bz; this.hx = hx; this.hz = hz;
+      this.per = 4 * (hx + hz);
+      this.t = ((t % this.per) + this.per) % this.per; this.dir = dir;
+      this.mesh.visible = true;
+      this.applyPos(0);
+      if (this.ch) this.ch.play(this.walkClip, { fade: 0, speed: 1 });
+    }
+
+    // 沿矩形街区人行道绕行
+    applyPos(dt) {
+      const hx = this.hx, hz = this.hz, per = this.per;
+      let tt = ((this.t % per) + per) % per;
+      let x, z, ang;
+      const s0 = hx * 2, s1 = s0 + hz * 2, s2 = s1 + hx * 2;
+      if (tt < s0) { x = this.bx - hx + tt; z = this.bz - hz; ang = Math.PI / 2; }
+      else if (tt < s1) { x = this.bx + hx; z = this.bz - hz + (tt - s0); ang = 0; }
+      else if (tt < s2) { x = this.bx + hx - (tt - s1); z = this.bz + hz; ang = -Math.PI / 2; }
+      else { x = this.bx - hx; z = this.bz + hz - (tt - s2); ang = Math.PI; }
+      if (this.dir < 0) ang += Math.PI;
+      this.x = x; this.z = z;
+      if (dt > 0) this.angle = NC.angleTo(this.angle, ang, dt * 9); else this.angle = ang;
+    }
+
+    update(dt) {
+      if (this.ch) this.ch.update(dt);
+      if (this.dead) {
+        this.deadT += dt;
+        this.x += this.knockVx * dt; this.z += this.knockVz * dt;
+        const k = Math.exp(-5 * dt); this.knockVx *= k; this.knockVz *= k;
+        if (this.ch) {
+          this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+          this.mesh.rotation.set(0, this.angle, 0);
+        } else {
+          this.fall = Math.min(1, this.fall + dt * 6);
+          this.mesh.position.set(this.x, NC.groundH(this.x, this.z) + 0.18 * this.fall, this.z);
+          this.mesh.rotation.x = -Math.PI / 2 * this.fall;
+        }
+        return;
+      }
+      if (this.hitT > 0) this.hitT -= dt;
+      if (this.state === 'cop') { this.updateCop(dt); return; }
+
+      let sp = 1.5;
+      if (this.panicT > 0) {
+        this.panicT -= dt;
+        sp = 5.2;
+        if (this.panicT <= 0 && this.state === 'flee') this.state = 'walk';
+      }
+      this.t += this.dir * sp * dt;
+      this.applyPos(dt);
+      this.phase += sp * dt * 2.5;
+      const run = sp > 3;
+      if (this.ch) {
+        if (this.hitT <= 0) this.ch.play(run ? 'run' : this.walkClip, { speed: run ? sp / 5.0 : sp / 1.5, fade: 0.16 });
+        this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+        this.mesh.rotation.set(0, this.angle, 0);
+      } else {
+        NC.poseHuman(this.mesh, this.phase, 1, { lean: run ? 0.24 : 0.03, run });
+        this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+        this.mesh.rotation.set(0, this.angle, 0);
+      }
+    }
+
+    updateCop(dt) {
+      const P = NC.player;
+      const tx = P.car ? P.car.x : P.x, tz = P.car ? P.car.z : P.z;
+      const dx = tx - this.x, dz = tz - this.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 9);
+      let moving = false;
+      if (dist > 8.5) {
+        const sp = 5.4;
+        const nx = this.x + dx / dist * sp * dt, nz = this.z + dz / dist * sp * dt;
+        if (!NC.hitAABB(nx, this.z, 0.5) && !NC.inWater(nx, this.z)) this.x = nx;
+        if (!NC.hitAABB(this.x, nz, 0.5) && !NC.inWater(this.x, nz)) this.z = nz;
+        const B = NC.BOUNDS;
+        this.x = NC.clamp(this.x, B.x0, B.x1); this.z = NC.clamp(this.z, B.z0, B.z1);
+        this.phase += sp * dt * 2.6; moving = true;
+      }
+      this.shootT -= dt;
+      const willFire = dist < 36 && this.shootT <= 0;
+      if (this.ch) {
+        if (this.shootAnimT > 0) this.shootAnimT -= dt;
+        if (willFire) {
+          this.ch.play('shoot1', { once: true, restart: true, fade: 0.05, speed: 2.5 });
+          this.shootAnimT = 0.42;
+        } else if (this.shootAnimT <= 0 && this.hitT <= 0) {
+          if (moving) this.ch.play('runRifle', { speed: 1.2, fade: 0.16 });
+          else this.ch.play('aim1', { fade: 0.16 });
+        }
+        this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+        this.mesh.rotation.set(0, this.angle, 0);
+      } else {
+        NC.poseHuman(this.mesh, this.phase, moving ? 1 : 0, { aim: true, run: moving, lean: moving ? 0.16 : 0 });
+        this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+        this.mesh.rotation.set(0, this.angle, 0);
+      }
+      if (willFire) {
+        this.shootT = NC.rand(0.95, 1.5);
+        let sx = this.x + Math.sin(this.angle) * 0.5, sy = 1.35 + NC.groundH(this.x, this.z), sz = this.z + Math.cos(this.angle) * 0.5;
+        if (this.ch) { const v = this.ch.muzzleWorld(); sx = v.x; sy = v.y; sz = v.z; }
+        NC.game.copShoot(sx, sy, sz, 0.11);
+      }
+    }
+
+    // 被子弹击中：返回是否死亡
+    hit(dmg, dx, dz, zone) {
+      if (this.dead) return false;
+      this.hp -= dmg;
+      if (this.ch) this.ch.flash(zone === 'head' ? 0xff5040 : 0xffffff, 0.13);
+      if (this.hp <= 0) { this.kill((dx || 0) * 4.6, (dz || 0) * 4.6); return true; }
+      if (this.ch) { this.ch.play('hit1', { once: true, restart: true, fade: 0.05, speed: 1.7 }); this.hitT = 0.42; }
+      this.scare(5);
+      return false;
+    }
+
+    scare(t) {
+      if (this.dead || this.isCop) return;
+      this.state = 'flee'; this.panicT = Math.max(this.panicT, t || 5);
+    }
+
+    kill(vx, vz) {
+      if (this.dead) return;
+      this.dead = true; this.deadT = 0; this.hp = 0;
+      this.knockVx = vx || 0; this.knockVz = vz || 0;
+      if (this.ch) this.ch.play(this.deathClip, { once: true, restart: true, fade: 0.06, speed: this.deathClip === 'death2' ? 1.9 : 1.4 });
+    }
+  }
+  NC.Ped = Ped;
+})(window.NC);
