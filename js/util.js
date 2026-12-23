@@ -65,8 +65,14 @@ window.NC = {};
     });
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => {
+      const had = I.mouse.has;
       I.mouse.cx = e.clientX; I.mouse.cy = e.clientY; I.mouse.has = true;
       if (I.mouse.locked) { I.mouse.dx += e.movementX || 0; I.mouse.dy += e.movementY || 0; }
+      else if (had) {
+        // 未锁定指针（内嵌预览等）时也累计相对位移：相对位移 + 屏幕边缘转向双通道，视角更跟手
+        const mx = e.movementX || 0, my = e.movementY || 0;
+        if (Math.abs(mx) < 180 && Math.abs(my) < 180) { I.mouse.dx += mx * 0.6; I.mouse.dy += my * 0.6; }
+      }
     });
     document.addEventListener('pointerlockchange', () => {
       I.mouse.locked = document.pointerLockElement === canvas;

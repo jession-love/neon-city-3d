@@ -38,8 +38,8 @@
       if (this.dead) return;
       const S = this.spec;
       this.wallCd = Math.max(0, this.wallCd - dt);
-      // 转向平滑
-      this.steer += (this.steerInput - this.steer) * Math.min(1, dt * 7);
+      // 转向平滑（响应更快：0.09s 到位）
+      this.steer += (this.steerInput - this.steer) * Math.min(1, dt * 11);
 
       const fx = Math.sin(this.angle), fz = Math.cos(this.angle);
       const lx = Math.cos(this.angle), lz = -Math.sin(this.angle); // 局部“左”方向
@@ -66,10 +66,10 @@
       const grip = this.handbrake ? 1.5 : S.grip;
       vL -= vL * Math.min(1, grip * dt);
 
-      // 转向角速度（自行车模型近似）
+      // 转向角速度（自行车模型近似）：低速即可打满方向，高速逐渐收敛
       const spd = Math.abs(vF);
-      const sf = Math.min(1, spd / 7) * (1 - 0.52 * Math.min(1, spd / S.vmax));
-      const yawRate = this.steer * 2.25 * sf * (vF < -0.2 ? -1 : 1) * (this.handbrake ? 1.45 : 1);
+      const sf = Math.min(1, spd / 5.5) * (1 - 0.5 * Math.min(1, spd / S.vmax));
+      const yawRate = this.steer * 2.4 * sf * (vF < -0.2 ? -1 : 1) * (this.handbrake ? 1.45 : 1);
       this.angle += yawRate * dt;
       this.yawRate = yawRate;
 
