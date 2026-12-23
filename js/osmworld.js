@@ -140,8 +140,8 @@
     const gr = g.createLinearGradient(0, 0, 0, S);
     gr.addColorStop(0, 'rgba(255,255,255,0.05)'); gr.addColorStop(1, 'rgba(0,0,0,0.17)');
     g.fillStyle = gr; g.fillRect(0, 0, S, S);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
-    const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
+    const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 16;
     t.emTex = te;
     return t;
   }
@@ -187,8 +187,8 @@
     const gl = g.createLinearGradient(0, 0, S, S * 0.45);
     gl.addColorStop(0, 'rgba(255,255,255,0.13)'); gl.addColorStop(0.4, 'rgba(255,255,255,0.02)'); gl.addColorStop(1, 'rgba(130,200,255,0.12)');
     g.fillStyle = gl; g.fillRect(0, 0, S, S);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
-    const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
+    const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 16;
     t.emTex = te;
     return t;
   }
@@ -345,8 +345,8 @@
     g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 0, S, 8);
     g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(0, S - 14, S, 14);
     g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(0, S - 16, S, 2);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
-    const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
+    const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 16;
     t.emTex = te;
     return t;
   }
@@ -370,7 +370,7 @@
     }
     // 零星污渍
     for (let k = 0; k < 14; k++) { const x = r() * S, y = r() * S, rad = 6 + r() * 22; const rg = g.createRadialGradient(x, y, 1, x, y, rad); rg.addColorStop(0, 'rgba(30,26,22,0.14)'); rg.addColorStop(1, 'rgba(30,26,22,0)'); g.fillStyle = rg; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     return t;
   }
 
@@ -396,7 +396,7 @@
       }
     }
     g.putImageData(out, 0, 0);
-    const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.encoding = THREE.LinearEncoding; nt.anisotropy = 4;
+    const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.encoding = THREE.LinearEncoding; nt.anisotropy = 16;
     return nt;
   }
 
@@ -425,7 +425,7 @@
       g.fillStyle = 'rgba(56,58,62,0.32)'; g.beginPath(); g.arc(x, y, rad, 0, 6.283); g.fill();
       g.strokeStyle = 'rgba(32,32,36,0.4)'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, rad - 2, 0, 6.283); g.stroke();
     }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     return t;
   }
 

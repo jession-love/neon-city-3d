@@ -94,7 +94,7 @@
     const grd = g.createLinearGradient(0, 0, 128, 0);
     grd.addColorStop(0, 'rgba(255,255,255,0.10)'); grd.addColorStop(0.5, 'rgba(255,255,255,0)'); grd.addColorStop(1, 'rgba(120,200,255,0.14)');
     g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.encoding = THREE.sRGBEncoding;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.encoding = THREE.sRGBEncoding;
     return t;
   }
   function makeBrickTex(seed) {
@@ -132,7 +132,7 @@
     const gl = g.createLinearGradient(0, 0, 128, 0);
     gl.addColorStop(0, 'rgba(255,255,255,0.10)'); gl.addColorStop(0.45, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(140,210,255,0.12)');
     g.fillStyle = gl; g.fillRect(0, 0, 128, 128);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.encoding = THREE.sRGBEncoding; return t;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.encoding = THREE.sRGBEncoding; return t;
   }
   // 广场石材铺装
   function makePaveTex(seed) {
@@ -151,7 +151,7 @@
     g.strokeStyle = 'rgba(38,34,30,0.6)'; g.lineWidth = 2.5;
     for (let k = 0; k <= 4; k++) { g.beginPath(); g.moveTo(k * 64, 0); g.lineTo(k * 64, 256); g.stroke(); g.beginPath(); g.moveTo(0, k * 64); g.lineTo(256, k * 64); g.stroke(); }
     g.fillStyle = 'rgba(96,86,72,0.45)'; g.fillRect(0, 122, 256, 12); g.fillRect(122, 0, 12, 256);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.encoding = THREE.sRGBEncoding; return t;
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.encoding = THREE.sRGBEncoding; return t;
   }
   CS.initTextures = function () {
     NC.tex = NC.tex || {};
@@ -187,7 +187,7 @@
       g.fillText(text, W / 2, H / 2 + fs * 0.04);
       g.fillText(text, W / 2, H / 2 + fs * 0.04);
     }
-    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     signCache.set(key, t); return t;
   };
   CS.sign = function (p, text, w, h, x, y, z, ry, opt) {

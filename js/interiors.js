@@ -10,7 +10,7 @@
     const x = c.getContext('2d'); draw(x, w, h);
     const t = new THREE.CanvasTexture(c);
     try { t.encoding = THREE.sRGBEncoding; } catch (e) {}
-    t.anisotropy = 4;
+    t.anisotropy = 16;
     return t;
   }
   function tileTex(bg, line, alt) {

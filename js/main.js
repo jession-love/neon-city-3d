@@ -44,7 +44,7 @@
   function init() {
     const canvas = $('game');
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -148,7 +148,7 @@
     scene.add(hemi);
     sun = new THREE.DirectionalLight(0xffb377, 1.2);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(3072, 3072);
     const sc = sun.shadow.camera;
     sc.left = -85; sc.right = 85; sc.top = 85; sc.bottom = -85; sc.near = 20; sc.far = 520;
     sc.updateProjectionMatrix();
@@ -2170,6 +2170,14 @@
     else if (code === 'KeyT') { if (NC.Env) { NC.Env.addTime(2); notify('时间 → ' + NC.Env.label(), '#ffe08a'); } }
     else if (code === 'KeyY') { if (NC.Env) { const nm = NC.Env.cycleWeather(); notify('天气 → ' + nm, '#9fe8ff'); } }
     else if (code === 'KeyG') { if (NC.Fireworks && NC.Fireworks.trigger(38, false)) NC.audio.ok(); }
+    else if (code === 'KeyP') {
+      const order = ['high', 'mid', 'low'], names = { high: '高（清晰）', mid: '中', low: '低（流畅）' };
+      G.quality = G.quality || 'high';
+      G.quality = order[(order.indexOf(G.quality) + 1) % order.length];
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, G.quality === 'low' ? 1 : 2));
+      if (NC.PostFX && NC.PostFX.setQuality) NC.PostFX.setQuality(G.quality);
+      notify('画质 → ' + names[G.quality], '#9fe8ff');
+    }
     else if (code === 'Minus' || code === 'NumpadSubtract') setSens((G.sens || 1) - 0.1);
     else if (code === 'Equal' || code === 'NumpadAdd') setSens((G.sens || 1) + 0.1);
     else if (code === 'Tab') toggleWheel(!G.wheelOpen);

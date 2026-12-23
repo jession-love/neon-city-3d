@@ -7,15 +7,17 @@
       tDiffuse: { value: null },
       uTime: { value: 0 },
       uExp: { value: 0.98 },
-      uVig: { value: 0.34 },
-      uGrain: { value: 0.012 },
-      uCA: { value: 0.0014 },
+      uVig: { value: 0.26 },
+      uGrain: { value: 0.005 },
+      uCA: { value: 0.0005 },
       uSat: { value: 1.08 },
       uCon: { value: 1.06 },
+      uSharp: { value: 0.42 },
+      uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: [
-      'uniform sampler2D tDiffuse; uniform float uTime, uExp, uVig, uGrain, uCA, uSat, uCon;',
+      'uniform sampler2D tDiffuse; uniform float uTime, uExp, uVig, uGrain, uCA, uSat, uCon, uSharp; uniform vec2 uTexel;',
       'varying vec2 vUv;',
       'vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }',
       'vec3 toSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }',
@@ -29,6 +31,16 @@
       '  c.g = texture2D(tDiffuse, vUv).g;',
       '  c.b = texture2D(tDiffuse, vUv - off).b;',
       '  c *= uExp;',
+      '  // 轻量 5 点锐化（unsharp mask）：增强招牌、路牌、砖纹与窗框边缘清晰度，抑制过冲',
+      '  if (uSharp > 0.001) {',
+      '    vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb * uExp;',
+      '    vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb * uExp;',
+      '    vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb * uExp;',
+      '    vec3 w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb * uExp;',
+      '    vec3 blur = (n + s + e + w) * 0.25;',
+      '    c += clamp((c - blur) * uSharp, vec3(-0.18), vec3(0.18));',
+      '    c = max(c, vec3(0.0));',
+      '  }',
       '  c = aces(c);',
       '  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));',
       '  vec3 shadowTint = vec3(0.96, 1.00, 1.05);',
@@ -46,12 +58,12 @@
   };
 
   const Q = {
-    bloom: true, bloomStrength: 0.38, bloomRadius: 0.5, bloomThreshold: 0.92,
-    fxaa: true, exposure: 0.98, vignette: 0.34, grain: 0.012, ca: 0.0014, sat: 1.08, con: 1.06,
-    pixelCap: 1.5,
+    bloom: true, bloomStrength: 0.30, bloomRadius: 0.42, bloomThreshold: 0.98,
+    fxaa: true, smaa: true, exposure: 0.98, vignette: 0.26, grain: 0.005, ca: 0.0005, sat: 1.08, con: 1.06,
+    sharp: 0.42, pixelCap: 2.0,
   };
 
-  let renderer, scene, camera, composer, bloomPass, gradePass, fxaaPass, rt;
+  let renderer, scene, camera, composer, bloomPass, gradePass, fxaaPass, smaaPass, rt;
   let ready = false, time = 0, W = 2, H = 2;
 
   function init(r, s, c) {
@@ -82,10 +94,17 @@
       gradePass.uniforms.uCA.value = Q.ca;
       gradePass.uniforms.uSat.value = Q.sat;
       gradePass.uniforms.uCon.value = Q.con;
+      gradePass.uniforms.uSharp.value = Q.sharp;
+      gradePass.uniforms.uTexel.value.set(1 / Math.floor(W * pr), 1 / Math.floor(H * pr));
       composer.addPass(gradePass);
+      if (THREE.SMAAPass) {
+        smaaPass = new THREE.SMAAPass(Math.floor(W * pr), Math.floor(H * pr));
+        smaaPass.enabled = Q.smaa;
+        composer.addPass(smaaPass);
+      }
       fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
       fxaaPass.material.uniforms.resolution.value.set(1 / Math.floor(W * pr), 1 / Math.floor(H * pr));
-      fxaaPass.enabled = Q.fxaa;
+      fxaaPass.enabled = Q.fxaa && !smaaPass;
       composer.addPass(fxaaPass);
       // 线性 HDR 管线：材质不做色调映射和编码，统一由 GradePass 做 ACES + sRGB
       renderer.toneMapping = THREE.NoToneMapping;
@@ -105,7 +124,9 @@
     const pr = Math.min(renderer.getPixelRatio(), Q.pixelCap);
     composer.setPixelRatio(pr);
     composer.setSize(W, H);
+    if (gradePass) gradePass.uniforms.uTexel.value.set(1 / Math.floor(W * pr), 1 / Math.floor(H * pr));
     if (fxaaPass) fxaaPass.material.uniforms.resolution.value.set(1 / Math.floor(W * pr), 1 / Math.floor(H * pr));
+    if (smaaPass) smaaPass.setSize(Math.floor(W * pr), Math.floor(H * pr));
     if (bloomPass) bloomPass.setSize(Math.floor(W * pr * 0.55), Math.floor(H * pr * 0.55));
   }
 
@@ -119,12 +140,15 @@
   function setQuality(q) {
     if (!ready) return;
     if (q === 'low') {
-      bloomPass.enabled = false; fxaaPass.enabled = false; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1));
+      bloomPass.enabled = false; if (smaaPass) smaaPass.enabled = false; if (fxaaPass) fxaaPass.enabled = false;
+      gradePass.uniforms.uSharp.value = 0; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1));
     } else if (q === 'mid') {
-      bloomPass.enabled = true; fxaaPass.enabled = true; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.25));
+      bloomPass.enabled = true; if (smaaPass) smaaPass.enabled = true; if (fxaaPass) fxaaPass.enabled = !smaaPass;
+      gradePass.uniforms.uSharp.value = Q.sharp * 0.7; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1.35));
       bloomPass.strength = Q.bloomStrength * 0.85;
     } else {
-      bloomPass.enabled = true; fxaaPass.enabled = true; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), Q.pixelCap));
+      bloomPass.enabled = true; if (smaaPass) smaaPass.enabled = true; if (fxaaPass) fxaaPass.enabled = !smaaPass;
+      gradePass.uniforms.uSharp.value = Q.sharp; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), Q.pixelCap));
       bloomPass.strength = Q.bloomStrength;
     }
     setSize(W, H);

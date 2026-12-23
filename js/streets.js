@@ -45,7 +45,7 @@
     g.fillStyle = 'rgba(232,244,255,0.92)';
     g.fillText(py, W / 2, 122);
     const t = new THREE.CanvasTexture(c);
-    t.anisotropy = 4;
+    t.anisotropy = 16;
     texCache.set(key, t);
     return t;
   }

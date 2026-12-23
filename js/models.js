@@ -32,7 +32,7 @@
     }
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 4;
+    t.anisotropy = 16;
     t.encoding = THREE.sRGBEncoding;
     return t;
   }
@@ -78,7 +78,7 @@
     }
     g.fillStyle = fg; g.font = '900 34px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, 128, 38);
-    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     return t;
   }
 
@@ -225,7 +225,7 @@
     fade(0, 0, 30, 0, 0, 0, 30, S); fade(S, 0, S - 30, 0, S - 30, 0, 30, S);
     fade(0, 0, 0, 26, 0, 0, S, 26); fade(0, S, 0, S - 26, 0, S - 26, S, 26);
     g.globalCompositeOperation = 'source-over';
-    const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 16;
     faceTexCache.set(key, t);
     return t;
   }
@@ -694,7 +694,7 @@
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '900 46px "Microsoft YaHei", Arial, sans-serif';
     g.fillText('湘A·N3ON', 128, 43);
-    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     plateTexCache = t; return t;
   }
   // 出租车顶灯贴图
@@ -708,7 +708,7 @@
     g.fillStyle = '#16130a'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '900 40px "Microsoft YaHei", Arial, sans-serif';
     g.fillText('TAXI 出租', 128, 34);
-    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     taxiTexCache = t; return t;
   }
 
