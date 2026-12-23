@@ -25,7 +25,7 @@
   const WEATHER = {
     clear: { name: '晴', cloud: 0.0, sunK: 1.0, hemiK: 1.0, fogK: 1.0, wet: 0.0, rain: 0.0, sat: 1.08 },
     cloudy: { name: '多云', cloud: 0.66, sunK: 0.5, hemiK: 1.1, fogK: 0.74, wet: 0.0, rain: 0.0, sat: 1.0 },
-    rain: { name: '小雨', cloud: 0.94, sunK: 0.28, hemiK: 0.98, fogK: 0.5, wet: 1.0, rain: 1.0, sat: 0.93 },
+    rain: { name: '雨后', cloud: 0.95, sunK: 0.18, hemiK: 1.32, fogK: 0.70, wet: 1.0, rain: 0.28, sat: 0.90 },
   };
   const ORDER = ['clear', 'cloudy', 'rain'];
   const WK = ['cloud', 'sunK', 'hemiK', 'fogK', 'wet', 'rain', 'sat'];

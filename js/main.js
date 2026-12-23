@@ -56,7 +56,7 @@
     scene.fog = new THREE.Fog(0xff9c70, 340, 1750);
     camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 2800);
     scene.add(camera);
-    // 后处理管线（线性 HDR + 泛光 + 电影调色 + FXAA）；失败时自动回退到直接渲染
+    // 后处理管线（线性 HDR + 泛光 + 电影调色 + SMAA）；失败时自动回退到直接渲染
     if (NC.PostFX) NC.PostFX.init(renderer, scene, camera);
 
     // 黄昏天空穹顶（渐变 + 太阳光晕 + 程序化云层）
@@ -163,6 +163,8 @@
     if (NC.Props && NC.Props.ready) { try { NC.Props.place(scene, W()); } catch (e) { console.warn('props place failed', e); } }
     // 可进入建筑：街边入口门面 + 室内场景
     if (NC.Interiors) { try { NC.Interiors.init(scene, W()); } catch (e) { console.warn('interiors init failed', e); } }
+    // 湿路面平面镜面反射
+    if (NC.Reflection) { try { NC.Reflection.attach(renderer, scene, camera, W()); } catch (e) { console.warn('reflection init failed', e); } }
     // 长沙真实主次干道路名路牌
     if (NC.Streets) { try { NC.Streets.build(scene, W()); } catch (e) { console.warn('streets init failed', e); } }
     // 橘子洲烟花秀（粒子池）
@@ -239,6 +241,10 @@
     if (NC.PostFX) NC.PostFX.setSize(innerWidth, innerHeight);
   }
   function renderFrame(dt) {
+    if (NC.Reflection && NC.Reflection.enabled) {
+      const wet = NC.Env && NC.Env.S && NC.Env.S.cur ? NC.Env.S.cur.wet : 0;
+      NC.Reflection.update(wet);
+    }
     if (NC.PostFX && NC.PostFX.enabled) NC.PostFX.render(dt);
     else renderer.render(scene, camera);
   }
@@ -2176,6 +2182,7 @@
       G.quality = order[(order.indexOf(G.quality) + 1) % order.length];
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, G.quality === 'low' ? 1 : 2));
       if (NC.PostFX && NC.PostFX.setQuality) NC.PostFX.setQuality(G.quality);
+      if (NC.Reflection && NC.Reflection.setQuality) NC.Reflection.setQuality(G.quality);
       notify('画质 → ' + names[G.quality], '#9fe8ff');
     }
     else if (code === 'Minus' || code === 'NumpadSubtract') setSens((G.sens || 1) - 0.1);
@@ -2271,10 +2278,11 @@
     requestAnimationFrame(frame);
   }
   function loadStep(p) { const l = $('loading'); if (l) l.textContent = '正在加载长沙城市数据 / 人物 / 街景模型… ' + Math.round(p * 100) + '%'; }
+  const cc0Job = NC.CC0 ? NC.CC0.load().catch(function (e) { console.warn('cc0 load failed', e); }) : Promise.resolve();
   if (NC.Chars) {
     let cp = 0, pp = 0;
-    const jobs = [NC.Chars.init(function (v) { cp = v; loadStep(cp * 0.7 + pp * 0.3); }).catch(function (e) { console.warn('chars init failed', e); cp = 1; })];
+    const jobs = [cc0Job, NC.Chars.init(function (v) { cp = v; loadStep(cp * 0.7 + pp * 0.3); }).catch(function (e) { console.warn('chars init failed', e); cp = 1; })];
     if (NC.Props) jobs.push(NC.Props.init(function (v) { pp = v; loadStep(cp * 0.7 + pp * 0.3); }).catch(function (e) { console.warn('props init failed', e); pp = 1; }));
     Promise.all(jobs).then(boot);
-  } else boot();
+  } else cc0Job.then(boot);
 })(window.NC);

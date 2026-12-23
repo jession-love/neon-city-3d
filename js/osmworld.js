@@ -65,6 +65,17 @@
     const ce = document.createElement('canvas'); ce.width = ce.height = S;
     const ge = ce.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
     g.fillStyle = o.wall; g.fillRect(0, 0, S, S);
+    // CC0 实拍墙面质感叠加（砖墙 / 混凝土），再叠加程序化窗户与灯光
+    if (NC.CC0 && NC.CC0.ready) {
+      const warm = (parseInt(o.wall.slice(1, 3), 16) || 0) > (parseInt(o.wall.slice(5, 7), 16) || 0) + 12;
+      const wt = NC.CC0.get(warm ? 'brick_diff' : 'concrete_diff');
+      if (wt && wt.image) {
+        g.save();
+        g.globalAlpha = warm ? 0.34 : 0.26;
+        g.drawImage(wt.image, 0, 0, S, S);
+        g.restore();
+      }
+    }
     // 墙面噪点 + 竖向雨水渍
     for (let i = 0; i < 560; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.012 + r() * 0.035).toFixed(3) + ')'; g.fillRect(r() * S, r() * S, 4 + r() * 18, 2 + r() * 6); }
     for (let i = 0; i < 30; i++) {
@@ -462,6 +473,12 @@
       if (T[k].emTex) E[k] = T[k].emTex;
     });
     N.asphalt = normalFromTex(T.asphalt, 0.28);
+    // CC0 写实贴图（若有）：路面与人行道使用实拍漫反射/法线/粗糙度
+    const cc0 = NC.CC0 && NC.CC0.ready ? NC.CC0 : null;
+    if (cc0) {
+      const ar = cc0.get('asphalt_rough'); if (ar) T.asphaltRough = ar;
+      const pr = cc0.get('pave_rough'); if (pr) T.paveRough = pr;
+    }
     T.normal = N; T.emissive = E;
     const std = function (map, nk, o) {
       return new THREE.MeshStandardMaterial(Object.assign({
@@ -476,8 +493,16 @@
       comm: facadeMat('comm'), public: facadeMat('public'), ind: facadeMat('ind'),
       glass: new THREE.MeshStandardMaterial({ map: T.glass, normalMap: N.glass, normalScale: new THREE.Vector2(0.4, 0.4), vertexColors: true, roughness: 0.12, metalness: 0.86, envMapIntensity: 1.2, emissive: 0xffffff, emissiveMap: E.glass || null, emissiveIntensity: 0.65 }),
       shop0: shopMat('shop0'), shop1: shopMat('shop1'), shop2: shopMat('shop2'), shop3: shopMat('shop3'),
-      pave: std(T.pave, 'pave', { roughness: 0.82, metalness: 0.02, envMapIntensity: 0.28 }),
-      road: std(T.asphalt, 'asphalt', { color: 0xd2d6dc, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.05, normalScale: new THREE.Vector2(0.32, 0.32) }),
+      pave: std(cc0 ? cc0.get('pave_diff') || T.pave : T.pave, 'pave', {
+        roughness: 0.82, metalness: 0.02, envMapIntensity: 0.28,
+        normalMap: cc0 ? cc0.get('pave_nor') || N.pave : N.pave,
+        roughnessMap: T.paveRough || null, normalScale: new THREE.Vector2(0.7, 0.7),
+      }),
+      road: std(cc0 ? cc0.get('asphalt_diff') || T.asphalt : T.asphalt, 'asphalt', {
+        color: cc0 ? 0xeef1f5 : 0xd2d6dc, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.05,
+        normalMap: cc0 ? cc0.get('asphalt_nor') || N.asphalt : N.asphalt,
+        roughnessMap: T.asphaltRough || null, normalScale: new THREE.Vector2(0.55, 0.55),
+      }),
       roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.2 }),
     };
     // 注册到环境系统：昼夜控制窗户/店铺/幕墙自发光，雨天控制路面潮湿反光
@@ -486,8 +511,8 @@
       NC.Env.reg(MAT.comm, 0.16, 1.18); NC.Env.reg(MAT.public, 0.16, 1.15); NC.Env.reg(MAT.ind, 0.1, 1.2);
       NC.Env.reg(MAT.glass, 0.15, 1.15);
       NC.Env.reg(MAT.shop0, 0.26, 1.12); NC.Env.reg(MAT.shop1, 0.26, 1.12); NC.Env.reg(MAT.shop2, 0.26, 1.12); NC.Env.reg(MAT.shop3, 0.26, 1.12);
-      NC.Env.regWet(MAT.road, 0.26, 0.5, 0.66);
-      NC.Env.regWet(MAT.pave, 0.4, 0.42, 0.76);
+      NC.Env.regWet(MAT.road, 0.34, 0.42, 0.78);
+      NC.Env.regWet(MAT.pave, 0.42, 0.35, 0.82);
     }
   }
 
@@ -699,7 +724,7 @@
     // 道路（按等级合并 + 桥面提亮）；两侧人行道 / 路缘石 / 车道线
     const SW = [5.5, 5, 4.2, 3.6, 3, 2.2, 1.6, 0, 0, 2]; // 人行道宽度(m)
     const fgRoad = new FlatGeo();
-    fgRoad.uvOn = true; fgRoad.uvScale = 0.085;
+    fgRoad.uvOn = true; fgRoad.uvScale = 0.22;
     const fgWalk = new WalkGeo();
     const fgCurb = new FlatGeo();
     const fgMark = new FlatGeo();
@@ -963,7 +988,8 @@
     }
     scene.add(fgWalk.mesh(MAT.pave, true));
     scene.add(fgCurb.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.25 }), true));
-    scene.add(fgRoad.mesh(MAT.road, true));
+    W.roadMesh = fgRoad.mesh(MAT.road, true);
+    scene.add(W.roadMesh);
     scene.add(fgMark.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.03, envMapIntensity: 0.3 }), false));
 
     // ---------------------------------------------------------- 建筑（分块合并，控制 draw call）
