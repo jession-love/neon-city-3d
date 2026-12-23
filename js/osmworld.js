@@ -603,15 +603,29 @@
     }
     const riverBB = bboxOf(river, 1);
     const islandBB = islands.map(function (w) { return bboxOf(w, 1); });
-    // 跨水桥梁（flags & 1 且中点在江面上的路段）——桥面可通行
+    // 跨水桥梁：凡是路段上有采样点落在水面（江 / 湖）上的，整段视为桥面可通行。
+    // 旧逻辑只认 bridge 标记且只看中点，长桥 / 支流上的路经常整段被判成水域走不上去。
+    function rawWet(x, z) {
+      if (pip(x, z, river, 1) && !isIsland(x, z)) return true;
+      for (let i = 0; i < lakeBB.length; i++) {
+        const bb = lakeBB[i];
+        if (x >= bb.x0 && x <= bb.x1 && z >= bb.z0 && z <= bb.z1 && pip(x, z, bb.poly, 1)) return true;
+      }
+      return false;
+    }
     const bridgeSegs = [];
     for (let ri = 0; ri < C.r.length; ri++) {
       const r = C.r[ri];
-      if (!(r[1] & 1) || r[0] > 4) continue;
+      if (r[0] > 5) continue;
+      const hw = ROAD[r[0]].w * 0.5 + 1.2;
       for (let i = 2; i < r.length - 2; i += 2) {
         const ax = r[i], az = r[i + 1], bx = r[i + 2], bz = r[i + 3];
-        if (!pip((ax + bx) / 2, (az + bz) / 2, river, 1)) continue;
-        bridgeSegs.push({ ax: ax, az: az, bx: bx, bz: bz, hw: ROAD[r[0]].w * 0.5 + 0.8, x0: Math.min(ax, bx) - 12, x1: Math.max(ax, bx) + 12, z0: Math.min(az, bz) - 12, z1: Math.max(az, bz) + 12 });
+        const L = Math.hypot(bx - ax, bz - az) || 1;
+        const n = Math.max(1, Math.ceil(L / 10));
+        let wet = false;
+        for (let k = 0; k <= n && !wet; k++) { const t = k / n; if (rawWet(ax + (bx - ax) * t, az + (bz - az) * t)) wet = true; }
+        if (!wet) continue;
+        bridgeSegs.push({ ax: ax, az: az, bx: bx, bz: bz, hw: hw, x0: Math.min(ax, bx) - 14, x1: Math.max(ax, bx) + 14, z0: Math.min(az, bz) - 14, z1: Math.max(az, bz) + 14 });
       }
     }
     function isIsland(x, z) {
@@ -628,11 +642,13 @@
       return pip(x, z, river, 1) && !isIsland(x, z);
     };
     NC.inWater = function (x, z) {
+      let wet = false;
       for (let i = 0; i < lakeBB.length; i++) {
         const bb = lakeBB[i];
-        if (x >= bb.x0 && x <= bb.x1 && z >= bb.z0 && z <= bb.z1 && pip(x, z, bb.poly, 1)) return true;
+        if (x >= bb.x0 && x <= bb.x1 && z >= bb.z0 && z <= bb.z1 && pip(x, z, bb.poly, 1)) { wet = true; break; }
       }
-      if (!NC.inRiver(x, z)) return false;
+      if (!wet && NC.inRiver(x, z)) wet = true;
+      if (!wet) return false;
       for (let i = 0; i < bridgeSegs.length; i++) {
         const s = bridgeSegs[i];
         if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
@@ -984,7 +1000,7 @@
       const cx = sx / n, cz = sz / n;
       const ci = Math.floor((cz - GZ0) / CH) * GNX + Math.floor((cx - GX0) / CH);
       if (ci < 0 || ci >= chunks.length) return;
-      W.aabbs.push({ x0: x0, x1: x1, z0: z0, z1: z1, h: h });
+      W.aabbs.push({ x0: x0, x1: x1, z0: z0, z1: z1, h: h, poly: pts });
       // 行人 / 任务可用街区（排除超大建筑）
       const bw = x1 - x0, bd = z1 - z0;
       if (bw >= 4 && bd >= 4 && bw <= 95 && bd <= 95) W.blocks.push({ cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: bw / 2, hz: bd / 2, type: 'city' });
@@ -1088,12 +1104,12 @@
     buildIsland(scene, W, rnd);
     buildLampsAndTrees(scene, W, rnd);
 
-    // ---------------------------------------------------------- 行车路线（沿真实主干道双向车道）
-    buildRoutes(W);
-
-    // ---------------------------------------------------------- 空间索引：AABB / 街区
+    // ---------------------------------------------------------- 空间索引：AABB / 街区（先建索引，行车路线要按真实建筑轮廓避让）
     buildAabbGrid(W);
     buildBlockGrid(W);
+
+    // ---------------------------------------------------------- 行车路线（沿真实主干道双向车道）
+    buildRoutes(W);
 
     // ---------------------------------------------------------- 出生点 / 停放车辆 / 现金
     W.spawn = findSpawn(W);
@@ -1271,16 +1287,38 @@
   }
 
   // ============================================================ 行车路线
-  function offsetLine(flat, start, lane) {
+  // 沿中心线右偏 lane 生成车道点；若车道点贴进建筑轮廓（OSM 建筑偶尔侵入路面），逐级向中心线收回，保证留出车宽
+  // 中心线先按 ≤6m 加密，长直路中段侵入路面的建筑也能被检测到
+  function offsetLine(flat, start, lane, clear) {
     const n = (flat.length - start) >> 1, out = [];
+    const cx = [], cz = [];
     for (let i = 0; i < n; i++) {
       const px = flat[start + i * 2], pz = flat[start + i * 2 + 1];
+      if (i > 0) {
+        const ax = flat[start + (i - 1) * 2], az = flat[start + (i - 1) * 2 + 1];
+        const segL = Math.hypot(px - ax, pz - az), sub = Math.max(0, Math.ceil(segL / 6) - 1);
+        for (let k = 1; k <= sub; k++) { cx.push(ax + (px - ax) * k / (sub + 1)); cz.push(az + (pz - az) * k / (sub + 1)); }
+      }
+      cx.push(px); cz.push(pz);
+    }
+    const m = cx.length;
+    for (let i = 0; i < m; i++) {
+      const px = cx[i], pz = cz[i];
       let ax, az, bx, bz;
-      if (i === 0) { ax = px; az = pz; bx = flat[start + 2]; bz = flat[start + 3]; }
-      else if (i === n - 1) { ax = flat[start + (i - 1) * 2]; az = flat[start + (i - 1) * 2 + 1]; bx = px; bz = pz; }
-      else { ax = flat[start + (i - 1) * 2]; az = flat[start + (i - 1) * 2 + 1]; bx = flat[start + (i + 1) * 2]; bz = flat[start + (i + 1) * 2 + 1]; }
+      if (i === 0) { ax = px; az = pz; bx = cx[1]; bz = cz[1]; }
+      else if (i === m - 1) { ax = cx[i - 1]; az = cz[i - 1]; bx = px; bz = pz; }
+      else { ax = cx[i - 1]; az = cz[i - 1]; bx = cx[i + 1]; bz = cz[i + 1]; }
       let dx = bx - ax, dz = bz - az; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-      out.push({ x: px - dz * lane, z: pz + dx * lane });
+      const ox = -dz * lane, oz = dx * lane;
+      let k = 1;
+      if (clear && NC.hitAABB) {
+        while (k > 0.15) {
+          if (!NC.hitAABB(px + ox * k, pz + oz * k, clear)) break;
+          k -= 0.2;
+        }
+        if (k <= 0.15) k = 0;
+      }
+      out.push({ x: px + ox * k, z: pz + oz * k });
     }
     return out;
   }
@@ -1292,13 +1330,15 @@
       if (cls > 4) continue;
       const L = lenOf(r);
       if (cls <= 2 ? L < 50 : cls === 3 ? L < 80 : L < 160) continue;
-      const lane = Math.min(3.2, Math.max(1.5, ROAD[cls].w * 0.23));
-      const fwd = offsetLine(r, 2, lane);
+      // 车道靠右但不贴边：偏移量收小一些（0.16×路宽，上限 2.4m），减少 OSM 建筑侵入路面时刮墙
+      const lane = Math.min(2.4, Math.max(1.2, ROAD[cls].w * 0.16));
+      const clear = Math.min(1.35, ROAD[cls].w * 0.5 - 0.9);
+      const fwd = offsetLine(r, 2, lane, clear);
       // 反向：反转点序后再右偏
       const rev = [];
       for (let i = r.length - 2; i >= 2; i -= 2) rev.push(r[i], r[i + 1]);
       const revFlat = [0, 0].concat(rev);
-      const bwd = offsetLine(revFlat, 2, lane);
+      const bwd = offsetLine(revFlat, 2, lane, clear);
       const pts = fwd.concat(bwd);
       const n = pts.length;
       let total = 0; const cum = [0];
@@ -1427,6 +1467,8 @@
       const x = sp.x + sp.dx * along + rx * side * 4.6;
       const z = sp.z + sp.dz * along + rz * side * 4.6;
       if (NC.inWater(x, z) || NC.hitAABB(x, z, 1.4)) continue;
+      // 不要停在行车路线（车道）上，否则玩家 / AI 沿车道行驶会直接撞上停放车辆
+      if (NC.nearRoutes && NC.nearRoutes(x, z, 0, 2.8).length) continue;
       W.parked.push({ x: x, z: z, angle: sp.angle + (side > 0 ? 0 : PI) + (i % 3 - 1) * 0.04, type: types[i % types.length], color: cols[i % cols.length] });
     }
     // 橘子洲头观光车

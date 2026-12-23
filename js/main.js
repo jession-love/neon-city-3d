@@ -674,6 +674,25 @@
       if (Math.abs(dz) < 1e-6) { if (oz < b.z0 || oz > b.z1) continue; }
       else { a = (b.z0 - oz) / dz; c = (b.z1 - oz) / dz; if (a > c) { tmp = a; a = c; c = tmp; } if (a > t0) t0 = a; if (c < t1) t1 = c; }
       if (t0 > t1) continue;
+      if (b.poly) {
+        // 多边形建筑：沿射线在 [t0,t1] 内采样找第一个真正落在轮廓内的位置（外接矩形的空角不算命中）
+        const tEnd = Math.min(t1, best), span = tEnd - t0;
+        if (span <= 0) continue;
+        let hitT = -1, pt = t0;
+        if (NC.polyHit(b, ox + dx * t0, oz + dz * t0, 0.03)) hitT = t0;
+        else {
+          const n = Math.max(2, Math.min(48, Math.ceil(span * maxD / 0.6)));
+          for (let k = 1; k <= n; k++) {
+            const tt = t0 + span * k / n;
+            if (NC.polyHit(b, ox + dx * tt, oz + dz * tt, 0.03)) { hitT = tt; break; }
+            pt = tt;
+          }
+        }
+        if (hitT < 0) continue;
+        if (hitT > t0) { let lo = pt, hi = hitT; for (let it = 0; it < 6; it++) { const mid = (lo + hi) * 0.5; if (NC.polyHit(b, ox + dx * mid, oz + dz * mid, 0.03)) hi = mid; else lo = mid; } hitT = hi; }
+        if (hitT > 0.01 && hitT < best) { best = hitT; kind = 'wall'; }
+        continue;
+      }
       if (t0 > 0.01 && t0 < best) { best = t0; kind = 'wall'; }
     }
     for (let i = 0; i < G.peds.length; i++) {
@@ -857,7 +876,7 @@
     player.onFoot = true; player.hp = 0;
     player.mesh.visible = true; player.mesh.position.set(player.x, player.y, player.z);
     player.mesh.rotation.set(0, player.angle, 0);
-    if (player.ch) player.ch.play('death1', { once: true, restart: true, fade: 0.08, speed: 1.15 });
+    if (player.ch) player.ch.play('death1', { once: true, restart: true, fade: 0.08, speed: 1.15, hold: 1.55 });   // 定格在倒地姿势（片段末尾会自己站起来）
     else { NC.poseHuman(player.mesh, 0, 0, {}); player.mesh.rotation.set(-Math.PI / 2, player.angle, 0); }
     player.reloadT = 0; player.shootAnimT = 0; player.jumpAnimT = 0;
     NC.audio.engine(0, 0, false);
@@ -1539,11 +1558,12 @@
           NC.particles.impact(b.x, 0.07, b.z, b.vx * 0.01, 1, b.vz * 0.01, b.owner === 'player' ? [1, 0.82, 0.5] : [1, 0.5, 0.4]);
           dead = true; break;
         }
-        // 建筑
+        // 建筑（带真实轮廓的按多边形判定，旋转 / 异形建筑的外接矩形空角不再挡子弹）
         const A = NC.queryAABBs ? NC.queryAABBs(b.x - 0.3, b.z - 0.3, b.x + 0.3, b.z + 0.3) : W().aabbs;
         for (let k = 0; k < A.length; k++) {
           const a = A[k];
-          if (b.x > a.x0 && b.x < a.x1 && b.z > a.z0 && b.z < a.z1 && b.y < a.h) {
+          const inB = a.poly ? NC.polyHit(a, b.x, b.z, 0.04) : (b.x > a.x0 && b.x < a.x1 && b.z > a.z0 && b.z < a.z1);
+          if (inB && b.y < a.h) {
             NC.particles.impact(b.x, b.y, b.z, -b.vx * 0.02, 0.3, -b.vz * 0.02, b.owner === 'player' ? [1, 0.85, 0.6] : [1, 0.55, 0.45], true);
             dead = true; break;
           }
@@ -1712,7 +1732,28 @@
       if (t0 > t1) continue;
       if (Math.abs(dy) < 1e-6) { if (ay > y1) continue; }
       else { a = (-2 - ay) / dy; c = (y1 - ay) / dy; if (a > c) { tmp = a; a = c; c = tmp; } if (a > t0) t0 = a; if (c < t1) t1 = c; }
-      if (t0 <= t1 && t0 > 0.001 && t0 < tmin) tmin = t0;
+      if (t0 <= t1 && t0 > 0.001 && t0 < tmin) {
+        if (b.poly) {
+          // 多边形建筑：在 [t0, min(t1,tmin)] 内采样找第一个真正进入轮廓的位置
+          const tEnd = Math.min(t1, tmin), span = tEnd - t0;
+          if (span > 0) {
+            let hitT = -1, pt = t0;
+            if (NC.polyHit(b, ax + dx * t0, az + dz * t0, pad)) hitT = t0;
+            else {
+              const n = Math.max(2, Math.min(40, Math.ceil(Math.hypot(dx, dz) * span / 0.6)));
+              for (let k = 1; k <= n; k++) {
+                const tt = t0 + span * k / n;
+                if (NC.polyHit(b, ax + dx * tt, az + dz * tt, pad)) { hitT = tt; break; }
+                pt = tt;
+              }
+            }
+            if (hitT >= 0) {
+              if (hitT > t0) { let lo = pt, hi = hitT; for (let it = 0; it < 5; it++) { const mid = (lo + hi) * 0.5; if (NC.polyHit(b, ax + dx * mid, az + dz * mid, pad)) hi = mid; else lo = mid; } hitT = hi; }
+              if (hitT > 0.001 && hitT < tmin) tmin = hitT;
+            }
+          }
+        } else tmin = t0;
+      }
     }
     return tmin;
   }

@@ -31,11 +31,41 @@ window.NC = {};
     return (rx > 8 && rx < 72 && rz > 8 && rz < 72) ? NC.SIDEWALK_H : 0;
   };
 
-  // 圆 vs 建筑 AABB 碰撞检测（带空间网格加速）
+  // 圆 vs 建筑多边形（b.poly 为扁平顶点数组 [x0,z0,x1,z1,...]，可凹）：点在轮廓内或距轮廓边 < r 即命中
+  NC.polyHit = function (b, x, z, r) {
+    const poly = b.poly, n = poly.length >> 1;
+    let inside = false, dmin = 1e18;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = poly[i * 2], zi = poly[i * 2 + 1], xj = poly[j * 2], zj = poly[j * 2 + 1];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside;
+      const dx = xj - xi, dz = zj - zi, L2 = dx * dx + dz * dz || 1e-9;
+      let t = ((x - xi) * dx + (z - zi) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = x - (xi + dx * t), qz = z - (zi + dz * t), d2 = qx * qx + qz * qz;
+      if (d2 < dmin) dmin = d2;
+    }
+    return inside || dmin < r * r;
+  };
+  // 点到多边形最近边界点（用于把车辆从墙里沿最近边推出）
+  NC.polyClosest = function (poly, x, z) {
+    const n = poly.length >> 1;
+    let inside = false, bx = 0, bz = 0, bd = 1e18;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = poly[i * 2], zi = poly[i * 2 + 1], xj = poly[j * 2], zj = poly[j * 2 + 1];
+      if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside;
+      const dx = xj - xi, dz = zj - zi, L2 = dx * dx + dz * dz || 1e-9;
+      let t = ((x - xi) * dx + (z - zi) * dz) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const px = xi + dx * t, pz = zi + dz * t;
+      const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+      if (d2 < bd) { bd = d2; bx = px; bz = pz; }
+    }
+    return { inside: inside, x: bx, z: bz, d: Math.sqrt(bd) };
+  };
+  // 圆 vs 建筑碰撞检测（带空间网格加速）：带真实轮廓的建筑按多边形判定，其余退回 AABB
   NC.hitAABB = function (x, z, r) {
     const A = NC.queryAABBs ? NC.queryAABBs(x - r, z - r, x + r, z + r) : NC.WORLD.aabbs;
     for (let i = 0; i < A.length; i++) {
       const b = A[i];
+      if (b.poly) { if (NC.polyHit(b, x, z, r)) return b; continue; }
       const cx = NC.clamp(x, b.x0, b.x1), cz = NC.clamp(z, b.z0, b.z1);
       const dx = x - cx, dz = z - cz;
       if (dx * dx + dz * dz < r * r) return b;

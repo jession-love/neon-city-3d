@@ -260,6 +260,7 @@
           a.reset(); a.enabled = true; a.paused = false;
           a.setLoop(o.once ? THREE.LoopOnce : THREE.LoopRepeat, o.once ? 1 : Infinity);
           a.clampWhenFinished = !!o.once;
+          a._holdAt = o.hold || 0;   // 定格时间（秒，动作自身时间轴）：到达后暂停在该姿势
           a.timeScale = o.speed === undefined ? 1 : o.speed;
           a.setEffectiveWeight(1);
           a.play();
@@ -276,6 +277,8 @@
         duration: function (name) { const c = Chars.clips.get(CLIPS[name] || name); return c ? c.duration : 0; },
         update: function (dt) {
           mixer.update(dt);
+          // 定格：一次性动作（如倒地）到达指定时间后停住，避免播放到末尾自带的“爬起来”片段
+          if (current && current._holdAt && current.time >= current._holdAt) { current.time = current._holdAt; current.paused = true; }
           if (flashT > 0) {
             flashT -= dt;
             const k = Math.max(0, flashT / 0.14);

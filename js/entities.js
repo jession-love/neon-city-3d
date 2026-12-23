@@ -96,19 +96,33 @@
         const p = pts[k];
         for (let i = 0; i < A.length; i++) {
           const b = A[i];
-          const cx = NC.clamp(p.x, b.x0, b.x1), cz = NC.clamp(p.z, b.z0, b.z1);
-          let dx = p.x - cx, dz = p.z - cz;
-          const d2 = dx * dx + dz * dz;
-          if (d2 >= r * r) continue;
-          let nx, nz, pen, d = Math.sqrt(d2);
-          if (d > 1e-4) { nx = dx / d; nz = dz / d; pen = r - d; }
-          else {
-            const dl = p.x - b.x0, dr = b.x1 - p.x, dn = p.z - b.z0, df = b.z1 - p.z;
-            const m = Math.min(dl, dr, dn, df);
-            if (m === dl) { nx = -1; nz = 0; pen = dl + r; }
-            else if (m === dr) { nx = 1; nz = 0; pen = dr + r; }
-            else if (m === dn) { nx = 0; nz = -1; pen = dn + r; }
-            else { nx = 0; nz = 1; pen = df + r; }
+          let nx, nz, pen, cx, cz;
+          if (b.poly) {
+            // 多边形建筑：按真实轮廓求最近边界点（旋转 / 异形建筑不再用外接矩形挡路）
+            const q = NC.polyClosest(b.poly, p.x, p.z);
+            if (!q.inside) {
+              if (q.d >= r) continue;
+              const d = q.d || 1e-4; nx = (p.x - q.x) / d; nz = (p.z - q.z) / d; pen = r - q.d;
+            } else {
+              const ex = q.x - p.x, ez = q.z - p.z, el = Math.hypot(ex, ez) || 1e-4;
+              nx = ex / el; nz = ez / el; pen = r + q.d;
+            }
+            cx = q.x; cz = q.z;
+          } else {
+            cx = NC.clamp(p.x, b.x0, b.x1); cz = NC.clamp(p.z, b.z0, b.z1);
+            const dx = p.x - cx, dz = p.z - cz;
+            const d2 = dx * dx + dz * dz;
+            if (d2 >= r * r) continue;
+            const d = Math.sqrt(d2);
+            if (d > 1e-4) { nx = dx / d; nz = dz / d; pen = r - d; }
+            else {
+              const dl = p.x - b.x0, dr = b.x1 - p.x, dn = p.z - b.z0, df = b.z1 - p.z;
+              const m = Math.min(dl, dr, dn, df);
+              if (m === dl) { nx = -1; nz = 0; pen = dl + r; }
+              else if (m === dr) { nx = 1; nz = 0; pen = dr + r; }
+              else if (m === dn) { nx = 0; nz = -1; pen = dn + r; }
+              else { nx = 0; nz = 1; pen = df + r; }
+            }
           }
           this.x += nx * pen; this.z += nz * pen; p.x += nx * pen; p.z += nz * pen;
           const vn = this.vx * nx + this.vz * nz;
@@ -326,8 +340,13 @@
       if (this.dead) return;
       this.dead = true; this.deadT = 0; this.hp = 0;
       this.knockVx = vx || 0; this.knockVz = vz || 0;
-      if (this.ch) this.ch.play(this.deathClip, { once: true, restart: true, fade: 0.06, speed: this.deathClip === 'death2' ? 1.9 : 1.4 });
+      if (this.ch) {
+        const dc = this.deathClip;
+        // 这几个动作片段的末尾自带“重新站起来”，必须定格在完全倒地的那一帧
+        this.ch.play(dc, { once: true, restart: true, fade: 0.06, speed: dc === 'death2' ? 1.5 : 1.35, hold: DEATH_HOLD[dc] || 0 });
+      }
     }
   }
+  const DEATH_HOLD = { death1: 1.55, death2: 1.9, death3: 0, deathLong: 4.0 };
   NC.Ped = Ped;
 })(window.NC);
