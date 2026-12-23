@@ -163,6 +163,10 @@
     if (NC.Props && NC.Props.ready) { try { NC.Props.place(scene, W()); } catch (e) { console.warn('props place failed', e); } }
     // 可进入建筑：街边入口门面 + 室内场景
     if (NC.Interiors) { try { NC.Interiors.init(scene, W()); } catch (e) { console.warn('interiors init failed', e); } }
+    // 长沙真实主次干道路名路牌
+    if (NC.Streets) { try { NC.Streets.build(scene, W()); } catch (e) { console.warn('streets init failed', e); } }
+    // 橘子洲烟花秀（粒子池）
+    if (NC.Fireworks) { try { NC.Fireworks.init(scene); } catch (e) { console.warn('fireworks init failed', e); } }
 
     // 枪口闪光灯（开火瞬间照亮周围）
     muzzleLight = new THREE.PointLight(0xffb45a, 0, 18, 2);
@@ -2165,6 +2169,7 @@
     else if (code === 'KeyN') togglePhone();
     else if (code === 'KeyT') { if (NC.Env) { NC.Env.addTime(2); notify('时间 → ' + NC.Env.label(), '#ffe08a'); } }
     else if (code === 'KeyY') { if (NC.Env) { const nm = NC.Env.cycleWeather(); notify('天气 → ' + nm, '#9fe8ff'); } }
+    else if (code === 'KeyG') { if (NC.Fireworks && NC.Fireworks.trigger(38, false)) NC.audio.ok(); }
     else if (code === 'Minus' || code === 'NumpadSubtract') setSens((G.sens || 1) - 0.1);
     else if (code === 'Equal' || code === 'NumpadAdd') setSens((G.sens || 1) + 0.1);
     else if (code === 'Tab') toggleWheel(!G.wheelOpen);
@@ -2182,6 +2187,7 @@
     if (dt > 0.05) dt = 0.05;
     G.time += dt;
     if (NC.Env) NC.Env.update(dt);
+    if (NC.Fireworks) NC.Fireworks.update(dt);
     updateSignals();
     { const sp = W().spinners; for (let i = 0; i < sp.length; i++) sp[i].obj.rotation[sp[i].axis] += sp[i].speed * dt; }
 
@@ -2251,7 +2257,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, start: startGame, addWanted, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

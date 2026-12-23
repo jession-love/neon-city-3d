@@ -227,6 +227,19 @@ window.NC = {};
       hit(head) { tone(head ? 1320 : 900, 0.05, 0.17, 'square', head ? 760 : 580); noise(0.04, 0.15, 2800, 900, 'bandpass'); },
       crash(v) { noise(0.28, 0.5 * v, 700, 90, 'lowpass'); tone(70, 0.2, 0.35 * v, 'sine', 40); },
       explode() { noise(1.0, 0.85, 900, 60, 'lowpass'); tone(90, 0.7, 0.55, 'sine', 28); noise(0.3, 0.45, 3800, 800, 'bandpass'); },
+      firework(x, z, vol) {
+        const g = NC.game;
+        let k = 1;
+        if (g && g.focusX) { const d = Math.hypot(x - g.focusX(), z - g.focusZ()); k = NC.clamp(1 - d / 1800, 0.04, 1); }
+        const v = (vol || 0.8) * k;
+        if (v < 0.05) return;
+        if (vol < 0.5) { noise(0.55, 0.08 * v, 4200, 900, 'bandpass'); tone(680, 0.5, 0.03 * v, 'sine', 1500); return; }
+        const delay = 0.28 + Math.random() * 0.16;
+        noise(0.7, 0.62 * v, 1100, 70, 'lowpass', delay);
+        tone(78, 0.5, 0.42 * v, 'sine', 30, delay);
+        noise(0.42, 0.32 * v, 4200, 700, 'bandpass', delay + 0.04);
+        noise(0.5, 0.18 * v, 2600, 900, 'highpass', delay + 0.24);
+      },
       hurt() { tone(220, 0.14, 0.22, 'square', 90); },
       wasted() { tone(320, 1.4, 0.26, 'sawtooth', 40); noise(0.6, 0.35, 400, 60); },
       pickup() { tone(880, 0.09, 0.2, 'sine'); tone(1320, 0.14, 0.2, 'sine', null, 0.08); },
