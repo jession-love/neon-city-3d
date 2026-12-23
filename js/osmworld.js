@@ -172,7 +172,7 @@
     const ce = document.createElement('canvas'); ce.width = ce.height = S;
     const ge = ce.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
     const gr = g.createLinearGradient(0, 0, S * 0.35, S);
-    gr.addColorStop(0, base); gr.addColorStop(0.5, '#12324c'); gr.addColorStop(1, '#081420');
+    gr.addColorStop(0, base); gr.addColorStop(0.5, '#2c5878'); gr.addColorStop(1, '#1a364e');
     g.fillStyle = gr; g.fillRect(0, 0, S, S);
     const P = S / 8;
     for (let row = 0; row < 8; row++) {
@@ -474,6 +474,38 @@
     { key: 'glass', tileW: 12, floorH: 3.25, cols: 8, pal: [[0.9, 0.95, 1.0], [0.8, 0.88, 0.96], [0.95, 0.93, 0.9], [0.74, 0.82, 0.9], [0.86, 0.9, 0.98]], roof: [[0.12, 0.14, 0.18]] },
     { key: 'comm', tileW: 13, floorH: 4.0, cols: 4, pal: [[0.6, 0.58, 0.58], [0.54, 0.56, 0.6], [0.64, 0.6, 0.56], [0.56, 0.44, 0.4]], roof: [[0.13, 0.14, 0.16]] },
   ];
+  // 核心商圈真实地标材质校准：依据 OSM 店招名称 + 实测坐标匹配到的建筑质心
+  // 每项 [cx, cz, 匹配半径, 材质key, 顶点色调(rgb倍率), 小地图标签]
+  // 真实外观依据：IFS/王府井/海信广场/万达=玻璃幕墙+石材，百货=石材+玻璃，商务大厦=玻璃幕墙/铝板
+  const LANDMARKS = [
+    [-243, 71, 40, 'glass', [0.92, 0.96, 1.0], ''],
+    [-128, -12, 30, 'glassSilver', [0.92, 0.96, 1.0], ''],
+    [-562, -156, 45, 'comm', [1.06, 1.04, 1.0], '王府井百货'],
+    [-438, -211, 40, 'comm', [1.02, 1.0, 0.96], '平和堂'],
+    [-320, -238, 35, 'comm', [1.02, 0.99, 0.94], '新世界百货'],
+    [-1179, 198, 40, 'glassSilver', [1.0, 1.02, 1.04], '海信广场'],
+    [-1031, -604, 60, 'glassSilver', [1.0, 1.02, 1.04], '开福万达广场'],
+    [-535, 256, 30, 'aluDark', [1.0, 0.98, 0.95], '悦方ID MALL'],
+    [-541, 699, 30, 'comm', [1.02, 0.98, 0.94], ''],
+    [-566, 532, 35, 'comm', [1.02, 0.98, 0.94], ''],
+    [-557, 370, 35, 'comm', [1.02, 0.98, 0.94], '黄兴路步行街'],
+    [-545, 782, 30, 'comm', [1.02, 0.98, 0.94], ''],
+    [-558, -245, 30, 'glassSilver', [0.98, 0.98, 1.0], '7mall'],
+    [-1151, -51, 35, 'comm', [1.02, 0.99, 0.95], ''],
+    [-170, 768, 25, 'glassSilver', [0.95, 0.97, 1.0], ''],
+    [-486, 776, 25, 'glass', [0.95, 0.97, 1.0], ''],
+    [-841, 57, 25, 'glassSilver', [0.95, 0.97, 1.0], ''],
+    [462, -423, 30, 'glass', [0.95, 0.97, 1.0], ''],
+    [-136, 193, 30, 'glass', [0.96, 0.98, 1.0], ''],
+    [223, 236, 30, 'glassSilver', [0.96, 0.98, 1.0], ''],
+    [-566, -365, 25, 'glass', [0.96, 0.98, 1.0], ''],
+    [483, -696, 35, 'glass', [0.97, 0.97, 0.98], ''],
+    [471, 326, 30, 'glassSilver', [0.96, 0.98, 1.0], ''],
+    [-436, -117, 30, 'glass', [0.96, 0.98, 1.0], ''],
+    [-125, 327, 25, 'tower', [0.98, 0.98, 0.98], ''],
+    [-412, -663, 25, 'glass', [0.96, 0.98, 1.0], 'TX年轻力中心'],
+  ];
+
   let MAT = null;
   function initMaterials() {
     if (MAT) return;
@@ -522,7 +554,7 @@
     const facadeMat = function (k, o) { return std(T[k], k, Object.assign({ emissive: 0xffffff, emissiveMap: E[k] || null, emissiveIntensity: 0.62 }, o || {})); };
     const shopMat = function (k) { return std(T[k], k, { roughness: 0.42, metalness: 0.1, envMapIntensity: 0.4, emissive: 0xffffff, emissiveMap: E[k] || null, emissiveIntensity: 1.15 }); };
     // 四类真实材质的 PBR 参数：玻璃幕墙(高金属/低粗糙/强反射)、铝板(金属板缝)、石材(粗糙干挂)、涂料(柔光)
-    const glassMat = function (k) { return new THREE.MeshStandardMaterial({ map: T[k], normalMap: N[k], normalScale: new THREE.Vector2(0.4, 0.4), vertexColors: true, roughness: 0.10, metalness: 0.88, envMapIntensity: 1.35, emissive: 0xffffff, emissiveMap: E[k] || null, emissiveIntensity: 0.65 }); };
+    const glassMat = function (k) { return new THREE.MeshStandardMaterial({ map: T[k], normalMap: N[k], normalScale: new THREE.Vector2(0.4, 0.4), vertexColors: true, roughness: 0.14, metalness: 0.58, envMapIntensity: 1.55, emissive: 0xffffff, emissiveMap: E[k] || null, emissiveIntensity: 0.65 }); };
     const nrm = function (k, fb) { return cc0 ? cc0.get(k) || fb : fb; };
     MAT = {
       // 涂料：非金属、粗糙、柔光
@@ -1104,10 +1136,18 @@
         if (core || mid) key = rndMat < 0.40 ? 'paintCream' : (rndMat < 0.65 ? 'res0' : (rndMat < 0.85 ? 'tower' : 'comm'));
         else key = rndMat < 0.52 ? 'res0' : (rndMat < 0.84 ? 'paintCream' : 'res1');
       }
+      // 核心商圈真实地标：按实测坐标精确校准材质与色调
+      let lm = null;
+      for (let li = 0; li < LANDMARKS.length; li++) {
+        const L = LANDMARKS[li];
+        if (Math.hypot(cx - L[0], cz - L[1]) < L[2]) { lm = L; break; }
+      }
+      if (lm) { key = lm[3]; if (lm[5]) W.labels.push({ x: cx, z: cz, t: lm[5], kind: 1 }); }
       const bk = getBucket(ci, key).g;
       const pal = stl.pal[Math.floor(hashf(bi * 3.7) * stl.pal.length)];
       const bright = 0.8 + hashf(bi * 9.1) * 0.2;
-      const cr = pal[0] * bright, cg = pal[1] * bright, cb = pal[2] * bright;
+      const tint = lm ? lm[4] : [1, 1, 1];
+      const cr = pal[0] * bright * tint[0], cg = pal[1] * bright * tint[1], cb = pal[2] * bright * tint[2];
       const y0 = -0.25;
       const floors = Math.max(1, Math.round((h - 0.2) / stl.floorH));
       const vTop = floors / 4;
