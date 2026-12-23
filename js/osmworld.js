@@ -65,16 +65,26 @@
     const ce = document.createElement('canvas'); ce.width = ce.height = S;
     const ge = ce.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
     g.fillStyle = o.wall; g.fillRect(0, 0, S, S);
-    // CC0 实拍墙面质感叠加（砖墙 / 混凝土），再叠加程序化窗户与灯光
+    // CC0 实拍立面材质底纹（石材 / 铝板 / 涂料 / 混凝土），再叠程序化窗户与灯光
     if (NC.CC0 && NC.CC0.ready) {
-      const warm = (parseInt(o.wall.slice(1, 3), 16) || 0) > (parseInt(o.wall.slice(5, 7), 16) || 0) + 12;
-      const wt = NC.CC0.get(warm ? 'brick_diff' : 'concrete_diff');
+      const wt = NC.CC0.get(o.texKey || 'concrete_diff');
       if (wt && wt.image) {
         g.save();
-        g.globalAlpha = warm ? 0.34 : 0.26;
+        g.globalAlpha = o.texAlpha === undefined ? 0.55 : o.texAlpha;
+        if (o.tintTex) { g.globalCompositeOperation = 'multiply'; }
         g.drawImage(wt.image, 0, 0, S, S);
         g.restore();
       }
+    }
+    // 铝板 / 金属幕墙：细密竖向板缝与横向分格
+    if (o.mat === 'aluminum') {
+      for (let x = 0; x < S; x += 16) { g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(x, 0, 1.5, S); g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(x + 1.5, 0, 1, S); }
+      for (let y = 0; y < S; y += 64) { g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, y, S, 2); }
+    }
+    // 石材干挂：横向石板缝
+    if (o.mat === 'stone') {
+      for (let y = 0; y < S; y += 42) { g.fillStyle = 'rgba(0,0,0,0.20)'; g.fillRect(0, y, S, 1.5); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, y + 1.5, S, 1); }
+      for (let y = 0, row = 0; y < S; y += 42, row++) for (let x = (row % 2) * 52; x < S; x += 104) { g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(x, y, 1.5, 42); }
     }
     // 墙面噪点 + 竖向雨水渍
     for (let i = 0; i < 560; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.012 + r() * 0.035).toFixed(3) + ')'; g.fillRect(r() * S, r() * S, 4 + r() * 18, 2 + r() * 6); }
@@ -189,15 +199,28 @@
         if (r() < 0.2) { g.fillStyle = 'rgba(255,255,255,0.09)'; g.fillRect(x + 6 + r() * 28, y, 3, h); }
       }
     }
-    // 竖梃
+    // 竖梃（金属铝框：暗边 + 高光边）
     for (let col = 0; col <= 8; col++) {
-      g.fillStyle = 'rgba(8,18,30,0.55)'; g.fillRect(col * P - 2.5, 0, 5, S);
-      g.fillStyle = mull; g.globalAlpha = 0.45; g.fillRect(col * P - 1, 0, 2, S); g.globalAlpha = 1;
+      g.fillStyle = 'rgba(8,16,26,0.62)'; g.fillRect(col * P - 3, 0, 6, S);
+      g.fillStyle = mull; g.globalAlpha = 0.62; g.fillRect(col * P - 1.5, 0, 2.5, S); g.globalAlpha = 1;
+      g.fillStyle = 'rgba(220,240,255,0.22)'; g.fillRect(col * P + 1.5, 0, 1, S);
     }
-    // 斜向天光
-    const gl = g.createLinearGradient(0, 0, S, S * 0.45);
-    gl.addColorStop(0, 'rgba(255,255,255,0.13)'); gl.addColorStop(0.4, 'rgba(255,255,255,0.02)'); gl.addColorStop(1, 'rgba(130,200,255,0.12)');
+    // 横梃
+    for (let row = 0; row <= 8; row++) {
+      g.fillStyle = 'rgba(8,16,26,0.45)'; g.fillRect(0, row * P - 2, S, 4);
+      g.fillStyle = 'rgba(180,215,245,0.16)'; g.fillRect(0, row * P + 2, S, 1);
+    }
+    // 玻璃幕墙天光反射：大尺度斜向云影条带，增强金属玻璃通透感
+    const gl = g.createLinearGradient(0, 0, S, S * 0.6);
+    gl.addColorStop(0.0, 'rgba(215,238,255,0.24)'); gl.addColorStop(0.25, 'rgba(255,255,255,0.04)');
+    gl.addColorStop(0.5, 'rgba(150,205,250,0.20)'); gl.addColorStop(0.72, 'rgba(255,255,255,0.02)');
+    gl.addColorStop(1.0, 'rgba(195,225,255,0.16)');
     g.fillStyle = gl; g.fillRect(0, 0, S, S);
+    for (let k = 0; k < 3; k++) {
+      const x0 = (0.1 + k * 0.32) * S;
+      g.fillStyle = 'rgba(255,255,255,0.09)'; g.beginPath();
+      g.moveTo(x0, 0); g.lineTo(x0 + 34, 0); g.lineTo(x0 - 90, S); g.lineTo(x0 - 124, S); g.closePath(); g.fill();
+    }
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 16;
     t.emTex = te;
@@ -455,21 +478,31 @@
   function initMaterials() {
     if (MAT) return;
     const T = {
-      res0: facadeTex({ wall: '#c9b89e', glass: '#3a4a5c', glass2: '#2c3c50', litCol: '#ffd9a0', lit: 0.13, margin: 14, top: 13, winH: 30, balcony: 'rgba(72,58,48,0.72)', rail: 'bars', band: 'rgba(0,0,0,0.13)', sill: 'rgba(255,255,255,0.22)', ac: 0.34, seed: 11 }),
-      res1: facadeTex({ wall: '#c6c1b6', glass: '#31455a', glass2: '#26384c', litCol: '#ffe0a8', lit: 0.11, margin: 13, top: 12, winH: 32, balcony: '#9a958b', rail: 'glass', band: 'rgba(0,0,0,0.12)', sill: 'rgba(255,255,255,0.2)', ac: 0.3, seed: 23 }),
-      tower: facadeTex({ wall: '#d4d1c8', glass: '#2c4864', glass2: '#223a54', litCol: '#ffe2b0', lit: 0.13, margin: 9, top: 10, winH: 36, balcony: '#a3a199', rail: 'glass', band: 'rgba(0,0,0,0.1)', mullH: true, ac: 0.16, seed: 37 }),
-      comm: facadeTex({ wall: '#b8b3aa', glass: '#27425c', glass2: '#1c334c', litCol: '#ffd898', lit: 0.18, margin: 5, top: 8, winH: 42, band: '#6c675f', mullH: true, ac: 0.22, seed: 51 }),
-      public: facadeTex({ wall: '#d8d2c6', glass: '#33495f', glass2: '#273c52', litCol: '#ffe6b8', lit: 0.09, margin: 10, top: 12, winH: 38, band: 'rgba(0,0,0,0.1)', mullH: true, seed: 67 }),
-      ind: facadeTex({ wall: '#9aa0a8', glass: '#3a4652', glass2: '#2e3a46', litCol: '#ffe0a8', lit: 0.05, margin: 24, top: 22, winH: 12, band: '#7c828a', seed: 79 }),
+      // 涂料类（真石漆 / 灰泥）：住宅，细腻柔和墙面
+      res0: facadeTex({ mat: 'paint', texKey: 'stucco_diff', texAlpha: 0.42, wall: '#e2d8c8', glass: '#3a4a5c', glass2: '#2c3c50', litCol: '#ffd9a0', lit: 0.13, margin: 14, top: 13, winH: 30, balcony: 'rgba(72,58,48,0.72)', rail: 'bars', band: 'rgba(0,0,0,0.13)', sill: 'rgba(255,255,255,0.22)', ac: 0.34, seed: 11 }),
+      res1: facadeTex({ mat: 'paint', texKey: 'plaster_diff', texAlpha: 0.46, wall: '#d6d2ca', glass: '#31455a', glass2: '#26384c', litCol: '#ffe0a8', lit: 0.11, margin: 13, top: 12, winH: 32, balcony: '#9a958b', rail: 'glass', band: 'rgba(0,0,0,0.12)', sill: 'rgba(255,255,255,0.2)', ac: 0.3, seed: 23 }),
+      // 铝板幕墙类：高层住宅 / 公寓，金属板缝 + 带窗
+      tower: facadeTex({ mat: 'aluminum', texKey: 'cladding_diff', texAlpha: 0.62, wall: '#d8d5cf', glass: '#2c4864', glass2: '#223a54', litCol: '#ffe2b0', lit: 0.13, margin: 8, top: 10, winH: 36, balcony: '#a3a199', rail: 'glass', band: 'rgba(0,0,0,0.1)', mullH: true, ac: 0.14, seed: 37 }),
+      // 石材干挂类：商业 / 公共建筑，石缝 + 大窗
+      comm: facadeTex({ mat: 'stone', texKey: 'stonetile_diff', texAlpha: 0.72, wall: '#d6d2c8', glass: '#27425c', glass2: '#1c334c', litCol: '#ffd898', lit: 0.18, margin: 5, top: 8, winH: 42, band: '#6c675f', mullH: true, ac: 0.20, seed: 51 }),
+      public: facadeTex({ mat: 'stone', texKey: 'granite_wall' in (NC.CC0 && NC.CC0.tex || {}) ? 'granite_wall' : 'stone_diff', texAlpha: 0.68, wall: '#e0dbd0', glass: '#33495f', glass2: '#273c52', litCol: '#ffe6b8', lit: 0.09, margin: 10, top: 12, winH: 38, band: 'rgba(0,0,0,0.1)', mullH: true, seed: 67 }),
+      // 涂料 / 工业
+      ind: facadeTex({ mat: 'paint', texKey: 'plaster_diff', texAlpha: 0.4, wall: '#a8aeb4', glass: '#3a4652', glass2: '#2e3a46', litCol: '#ffe0a8', lit: 0.05, margin: 24, top: 22, winH: 12, band: '#7c828a', seed: 79 }),
+      // 玻璃幕墙：写字楼 / CBD
       glass: curtainTex('#1c4666', '#4a96ba', '#e2f4ff', 911),
+      // 四类细分变体
+      glassSilver: curtainTex('#3d5a72', '#a8c6de', '#eef7ff', 1207),
+      aluDark: facadeTex({ mat: 'aluminum', texKey: 'ftile_diff', texAlpha: 0.62, wall: '#b6bcc4', glass: '#243a50', glass2: '#1a2c40', litCol: '#ffe0a8', lit: 0.16, margin: 4, top: 6, winH: 44, mullH: true, seed: 91 }),
+      stoneWarm: facadeTex({ mat: 'stone', texKey: 'stonetile_diff', texAlpha: 0.74, wall: '#dfd6c8', glass: '#34485c', glass2: '#26384c', litCol: '#ffdca0', lit: 0.12, margin: 9, top: 11, winH: 34, sill: 'rgba(255,255,255,0.2)', seed: 103 }),
+      paintCream: facadeTex({ mat: 'paint', texKey: 'stucco_diff', texAlpha: 0.36, wall: '#ede4d4', glass: '#3d5064', glass2: '#2d4054', litCol: '#ffdfa4', lit: 0.12, margin: 12, top: 11, winH: 33, balcony: 'rgba(120,104,88,0.7)', rail: 'glass', ac: 0.28, seed: 117 }),
       pave: paveTex(),
       shop0: shopTex(4242, 0), shop1: shopTex(9117, 13), shop2: shopTex(5521, 29), shop3: shopTex(8834, 47),
       asphalt: asphaltTex(),
     };
     // PBR：法线贴图 + 自发光遮罩（亮灯的窗户/店招/橱窗）
     const N = {}, E = {};
-    ['res0', 'res1', 'tower', 'comm', 'public', 'ind', 'glass', 'pave', 'shop0', 'shop1', 'shop2', 'shop3'].forEach(function (k) {
-      N[k] = normalFromTex(T[k], k === 'glass' ? 0.55 : 0.95);
+    ['res0', 'res1', 'tower', 'comm', 'public', 'ind', 'glass', 'glassSilver', 'aluDark', 'stoneWarm', 'paintCream', 'pave', 'shop0', 'shop1', 'shop2', 'shop3'].forEach(function (k) {
+      N[k] = normalFromTex(T[k], k === 'glass' || k === 'glassSilver' ? 0.55 : 0.95);
       if (T[k].emTex) E[k] = T[k].emTex;
     });
     N.asphalt = normalFromTex(T.asphalt, 0.28);
@@ -488,10 +521,24 @@
     };
     const facadeMat = function (k, o) { return std(T[k], k, Object.assign({ emissive: 0xffffff, emissiveMap: E[k] || null, emissiveIntensity: 0.62 }, o || {})); };
     const shopMat = function (k) { return std(T[k], k, { roughness: 0.42, metalness: 0.1, envMapIntensity: 0.4, emissive: 0xffffff, emissiveMap: E[k] || null, emissiveIntensity: 1.15 }); };
+    // 四类真实材质的 PBR 参数：玻璃幕墙(高金属/低粗糙/强反射)、铝板(金属板缝)、石材(粗糙干挂)、涂料(柔光)
+    const glassMat = function (k) { return new THREE.MeshStandardMaterial({ map: T[k], normalMap: N[k], normalScale: new THREE.Vector2(0.4, 0.4), vertexColors: true, roughness: 0.10, metalness: 0.88, envMapIntensity: 1.35, emissive: 0xffffff, emissiveMap: E[k] || null, emissiveIntensity: 0.65 }); };
+    const nrm = function (k, fb) { return cc0 ? cc0.get(k) || fb : fb; };
     MAT = {
-      res0: facadeMat('res0'), res1: facadeMat('res1'), tower: facadeMat('tower'),
-      comm: facadeMat('comm'), public: facadeMat('public'), ind: facadeMat('ind'),
-      glass: new THREE.MeshStandardMaterial({ map: T.glass, normalMap: N.glass, normalScale: new THREE.Vector2(0.4, 0.4), vertexColors: true, roughness: 0.12, metalness: 0.86, envMapIntensity: 1.2, emissive: 0xffffff, emissiveMap: E.glass || null, emissiveIntensity: 0.65 }),
+      // 涂料：非金属、粗糙、柔光
+      res0: facadeMat('res0', { roughness: 0.9, metalness: 0.0, envMapIntensity: 0.25, normalMap: nrm('stucco_nor', N.res0) }),
+      res1: facadeMat('res1', { roughness: 0.88, metalness: 0.0, envMapIntensity: 0.26, normalMap: nrm('plaster_nor', N.res1) }),
+      paintCream: facadeMat('paintCream', { roughness: 0.9, metalness: 0.0, envMapIntensity: 0.24, normalMap: nrm('stucco_nor', N.paintCream) }),
+      ind: facadeMat('ind', { roughness: 0.92, metalness: 0.0, envMapIntensity: 0.22, normalMap: nrm('plaster_nor', N.ind) }),
+      // 铝板幕墙：中等金属度、较低粗糙度、板缝法线
+      tower: facadeMat('tower', { roughness: 0.42, metalness: 0.52, envMapIntensity: 0.85, normalMap: nrm('cladding_nor', N.tower) }),
+      aluDark: facadeMat('aluDark', { roughness: 0.34, metalness: 0.62, envMapIntensity: 0.95, normalMap: nrm('ftile_nor', N.aluDark) }),
+      // 石材干挂：粗糙、低反射、石材法线
+      comm: facadeMat('comm', { roughness: 0.78, metalness: 0.04, envMapIntensity: 0.36, normalMap: nrm('stonetile_nor', N.comm) }),
+      public: facadeMat('public', { roughness: 0.76, metalness: 0.05, envMapIntensity: 0.38, normalMap: nrm('stone_nor', N.public) }),
+      stoneWarm: facadeMat('stoneWarm', { roughness: 0.8, metalness: 0.03, envMapIntensity: 0.34, normalMap: nrm('stone_nor', N.stoneWarm) }),
+      // 玻璃幕墙
+      glass: glassMat('glass'), glassSilver: glassMat('glassSilver'),
       shop0: shopMat('shop0'), shop1: shopMat('shop1'), shop2: shopMat('shop2'), shop3: shopMat('shop3'),
       pave: std(cc0 ? cc0.get('pave_diff') || T.pave : T.pave, 'pave', {
         roughness: 0.82, metalness: 0.02, envMapIntensity: 0.28,
@@ -507,9 +554,10 @@
     };
     // 注册到环境系统：昼夜控制窗户/店铺/幕墙自发光，雨天控制路面潮湿反光
     if (NC.Env) {
-      NC.Env.reg(MAT.res0, 0.18, 1.15); NC.Env.reg(MAT.res1, 0.18, 1.15); NC.Env.reg(MAT.tower, 0.18, 1.15);
-      NC.Env.reg(MAT.comm, 0.16, 1.18); NC.Env.reg(MAT.public, 0.16, 1.15); NC.Env.reg(MAT.ind, 0.1, 1.2);
-      NC.Env.reg(MAT.glass, 0.15, 1.15);
+      NC.Env.reg(MAT.res0, 0.18, 1.15); NC.Env.reg(MAT.res1, 0.18, 1.15); NC.Env.reg(MAT.paintCream, 0.18, 1.15); NC.Env.reg(MAT.ind, 0.1, 1.2);
+      NC.Env.reg(MAT.tower, 0.18, 1.15); NC.Env.reg(MAT.aluDark, 0.18, 1.15);
+      NC.Env.reg(MAT.comm, 0.16, 1.18); NC.Env.reg(MAT.public, 0.16, 1.15); NC.Env.reg(MAT.stoneWarm, 0.16, 1.15);
+      NC.Env.reg(MAT.glass, 0.15, 1.15); NC.Env.reg(MAT.glassSilver, 0.15, 1.15);
       NC.Env.reg(MAT.shop0, 0.26, 1.12); NC.Env.reg(MAT.shop1, 0.26, 1.12); NC.Env.reg(MAT.shop2, 0.26, 1.12); NC.Env.reg(MAT.shop3, 0.26, 1.12);
       NC.Env.regWet(MAT.road, 0.34, 0.42, 0.78);
       NC.Env.regWet(MAT.pave, 0.42, 0.35, 0.82);
@@ -1003,7 +1051,7 @@
       if (!bk) { bk = { ci: ci, key: key, g: new WallGeo() }; buckets.set(k, bk); }
       return bk;
     }
-    const KEY_IDX = { res0: 0, res1: 1, tower: 2, comm: 3, public: 4, ind: 5, glass: 6, shop0: 7, shop1: 8, shop2: 9, shop3: 10 };
+    const KEY_IDX = { res0: 0, res1: 1, tower: 2, comm: 3, public: 4, ind: 5, glass: 6, shop0: 7, shop1: 8, shop2: 9, shop3: 10, glassSilver: 11, aluDark: 12, stoneWarm: 13, paintCream: 14 };
     const roofs = [];
     for (let i = 0; i < GNX * GNZ; i++) roofs.push(new FlatGeo());
 
@@ -1032,7 +1080,31 @@
       if (bw >= 4 && bd >= 4 && bw <= 95 && bd <= 95) W.blocks.push({ cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: bw / 2, hz: bd / 2, type: 'city' });
 
       const stl = STYLE[st] || STYLE[0];
-      const bk = getBucket(ci, stl.key).g;
+      // 按真实城市规律分配四类立面材质：玻璃幕墙 / 铝板 / 涂料 / 石材
+      // 依据：用途 st、高度 h、是否核心商圈（五一广场/IFS 一带）、稳定哈希
+      let key = stl.key;
+      const rndMat = hashf(bi * 1.37 + 0.5);
+      const core = Math.hypot(cx + 400, cz + 250) < 950;   // 五一商圈 / 解放西 / 黄兴路
+      const mid = Math.hypot(cx - 150, cz + 250) < 1100;   // 芙蓉中路 CBD
+      if (st === 6 || st === 7) {
+        // 写字楼 / 商场：玻璃幕墙为主，少量铝板或石材
+        key = rndMat < 0.80 ? (rndMat < 0.42 ? 'glass' : 'glassSilver') : (rndMat < 0.92 ? 'aluDark' : 'public');
+      } else if (st === 1 || st === 2) {
+        // 中高层住宅：铝板 / 玻璃幕墙（高楼）/ 涂料
+        if (h >= 65 || (core && h >= 40)) key = rndMat < 0.62 ? (rndMat < 0.34 ? 'glass' : 'glassSilver') : 'tower';
+        else key = rndMat < 0.60 ? 'tower' : (rndMat < 0.86 ? 'paintCream' : 'res1');
+      } else if (st === 3) {
+        // 商业：石材 / 铝板 / 玻璃
+        key = rndMat < 0.40 ? 'comm' : (rndMat < 0.70 ? 'aluDark' : 'glassSilver');
+      } else if (st === 4) {
+        // 公共建筑：浅色石材为主
+        key = rndMat < 0.70 ? (rndMat < 0.45 ? 'public' : 'comm') : 'glassSilver';
+      } else if (st === 0) {
+        // 低层住宅：涂料为主，核心区混铝板/浅石材
+        if (core || mid) key = rndMat < 0.40 ? 'paintCream' : (rndMat < 0.65 ? 'res0' : (rndMat < 0.85 ? 'tower' : 'comm'));
+        else key = rndMat < 0.52 ? 'res0' : (rndMat < 0.84 ? 'paintCream' : 'res1');
+      }
+      const bk = getBucket(ci, key).g;
       const pal = stl.pal[Math.floor(hashf(bi * 3.7) * stl.pal.length)];
       const bright = 0.8 + hashf(bi * 9.1) * 0.2;
       const cr = pal[0] * bright, cg = pal[1] * bright, cb = pal[2] * bright;
