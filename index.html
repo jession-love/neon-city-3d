@@ -8,7 +8,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #07090f; color: #eef2ff;
     font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; cursor: crosshair; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; cursor: default; }
   .hidden { display: none !important; }
 
   /* ---------------- HUD ---------------- */
@@ -63,8 +63,8 @@
     border: 1px solid rgba(255,255,255,0.25); font-family: Consolas, monospace; font-size: 11px; text-align: center; color: #fff; }
   .hud-bl .row { display: flex; gap: 14px; flex-wrap: wrap; }
 
-  #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity 0.15s; --gap: 6px; }
-  #cross.on { opacity: 0.96; }
+  #cross { display: none; position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity 0.15s; --gap: 6px; }
+  #cross.on { opacity: 0; }
   #cross b, #cross s, #cross u, #cross em { position: absolute; display: block; background: #fff; border-radius: 1px;
     box-shadow: 0 0 3px rgba(0,0,0,0.95), 0 0 1px rgba(0,0,0,1); transition: opacity 0.08s; }
   #cross b { left: -1px; top: calc(-1 * var(--gap) - 9px); width: 2px; height: 9px; }
