@@ -256,6 +256,20 @@
       }
       if (this.hitT > 0) this.hitT -= dt;
       if (this.state === 'cop') { this.updateCop(dt); return; }
+      if (this.state === 'story') {
+        // 剧情 NPC：原地待机，玩家靠近时缓缓转身面向玩家
+        const P = NC.player;
+        if (P) {
+          const dx = P.x - this.x, dz = P.z - this.z;
+          if (dx * dx + dz * dz < 15 * 15) this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 3.2);
+        }
+        if (this.ch) {
+          if (this.hitT <= 0) this.ch.play(this.storyClip || this.idleClip, { fade: 0.25 });
+          this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+          this.mesh.rotation.set(0, this.angle, 0);
+        }
+        return;
+      }
 
       let sp = 1.5;
       if (this.panicT > 0) {
@@ -323,6 +337,7 @@
     // 被子弹击中：返回是否死亡
     hit(dmg, dx, dz, zone) {
       if (this.dead) return false;
+      if (this.story) return false;   // 剧情 NPC 不可被击倒
       this.hp -= dmg;
       if (this.ch) this.ch.flash(zone === 'head' ? 0xff5040 : 0xffffff, 0.13);
       if (this.hp <= 0) { this.kill((dx || 0) * 4.6, (dz || 0) * 4.6); return true; }
@@ -332,7 +347,7 @@
     }
 
     scare(t) {
-      if (this.dead || this.isCop) return;
+      if (this.dead || this.isCop || this.gang || this.story) return;
       this.state = 'flee'; this.panicT = Math.max(this.panicT, t || 5);
     }
 

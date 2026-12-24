@@ -6,7 +6,7 @@
   const $ = (id) => document.getElementById(id);
 
   let renderer, scene, camera, sun, sky, hemi;
-  let missionMark, deliveryMark;
+  let missionMark, deliveryMark, storyMark;
   const SUN_DIR = new THREE.Vector3(-0.5, 0.34, -0.8).normalize();
 
   // ---------------- 武器表 ----------------
@@ -25,7 +25,7 @@
     vehicles: [], peds: [], bullets: [], pickups: [],
     mission: { stage: 0, x: 130, z: 5, tx: 0, tz: 0, timer: 0, maxTimer: 55, cool: 0.5, type: 'deliver', hintT: 0 },
     wastedT: 0, policeTimer: 0, pedSpawnT: 0, copNear: false,
-    heli: null, panelOpen: false, wheelOpen: false, phoneOpen: false, radio: 0, sens: 1,
+    heli: null, panelOpen: false, wheelOpen: false, phoneOpen: false, dialogOpen: false, radio: 0, sens: 1,
     focusX() { return player.car ? player.car.x : player.x; },
     focusZ() { return player.car ? player.car.z : player.z; },
   };
@@ -182,7 +182,10 @@
     missionMark = makeMarker(0xffd84a);
     deliveryMark = makeMarker(0x45f0d8);
     deliveryMark.visible = false;
-    scene.add(missionMark, deliveryMark);
+    storyMark = makeMarker(0xffc24a);
+    storyMark.visible = false;
+    scene.add(missionMark, deliveryMark, storyMark);
+    NC.StoryAPI = storyApi;
     initShops();
 
     // 通缉星
@@ -215,12 +218,13 @@
       const k = sl.getAttribute('data-k'); if (k) { selectWeapon(k); updateWheel(); }
     });
     NC.onCanvasDown = () => {
+      if (G.dialogOpen) return;
       NC.audio.init(); NC.audio.resume();
       if (G.state === 'play' && !I.mouse.locked && !I.mouse.lockFail) requestLock();
     };
     NC.onLockChange = (locked) => {
       const h = $('lockHint');
-      if (locked || G.state !== 'play') { h.classList.add('hidden'); return; }
+      if (locked || G.state !== 'play' || G.dialogOpen) { h.classList.add('hidden'); return; }
       // 内嵌预览等环境无法锁定指针 → 提示用鼠标位置控制视角
       h.textContent = I.mouse.lockFail ? '鼠标移向屏幕边缘转动视角瞄准 · 移到画面中间保持稳定' : '点击画面锁定鼠标视角 · ESC 释放';
       h.classList.remove('hidden');
@@ -264,8 +268,8 @@
     return g;
   }
   function animateMarkers(dt) {
-    const arr = [missionMark, deliveryMark];
-    for (let i = 0; i < 2; i++) {
+    const arr = [missionMark, deliveryMark, storyMark];
+    for (let i = 0; i < arr.length; i++) {
       const mk = arr[i];
       if (!mk.visible) continue;
       const u = mk.userData;
@@ -283,6 +287,7 @@
     for (const v of G.vehicles) scene.remove(v.mesh);
     for (const p of G.peds) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); }
     G.vehicles = []; G.peds = []; G.bullets = [];
+    storyGang = []; storyNpcs.clear();
     for (const sp of W().parked) addVehicle(new NC.Vehicle(sp.type, sp.color, sp.x, sp.z, sp.angle, { driver: 'none' }));
     for (let i = 0; i < 10; i++) spawnTraffic(true);
     for (let i = 0; i < 14; i++) spawnPed(true);
@@ -308,6 +313,9 @@
     G.wanted = 0; G.heat = 0; G.policeTimer = 0; G.pedCd = 0; G.shake = 0; G.wastedT = 0; G.dmgFlash = 0; G.pedSpawnT = 0;
     G.mission.stage = 0; G.mission.timer = 0; G.mission.cool = 0.5;
     deliveryMark.visible = false;
+    if (storyMark) storyMark.visible = false;
+    G.dialogOpen = false;
+    if (NC.Story) NC.Story.reset();
     pickMissionStart();
     cam.yaw = sp.angle - 0.6; cam.pitch = 0.22; cam.manualT = 0;
     $('wasted').classList.add('hidden');
@@ -775,7 +783,7 @@
       const hx = player.x + fx * 1.15, hz = player.z + fz * 1.15;
       let hit = false;
       for (const p of G.peds) {
-        if (p.dead) continue;
+        if (p.dead || p.story) continue;
         const dx = p.x - hx, dz = p.z - hz;
         if (dx * dx + dz * dz < 1.8) {
           hit = true;
@@ -784,7 +792,8 @@
           NC.particles.impact(p.x, 1.25, p.z, fx, 0.3, fz, [1, 0.85, 0.6]);
           NC.audio.hit(false); hitMark(false, killed);
           if (killed) {
-            if (!p.isCop) { if (G.pedCd <= 0) { addWanted(1); G.pedCd = 0.6; notify('当街斗殴 · 通缉 +1', '#ff8b6b'); } }
+            if (p.gang) notify('击倒九码头打手', '#ffd166');
+            else if (!p.isCop) { if (G.pedCd <= 0) { addWanted(1); G.pedCd = 0.6; notify('当街斗殴 · 通缉 +1', '#ff8b6b'); } }
             else notify('击倒警察', '#ffd166');
           }
           break;
@@ -864,7 +873,7 @@
   G.copShoot = copShoot;
 
   function damagePlayer(amount, sx, sz, force) {
-    if (G.state !== 'play') return;
+    if (G.state !== 'play' || G.dialogOpen) return;
     if (!force && player.hitCd > 0) return;
     player.hp -= amount; player.regenT = 6.5;
     if (!force) player.hitCd = 0.45;
@@ -1147,6 +1156,11 @@
     $('phoneCash').textContent = '$' + player.money.toLocaleString('en-US');
     $('phoneWeapon').textContent = WEAPONS[player.weapon].name + (player.weapon === 'fist' ? '' : ' · ' + player.mag[player.weapon] + '/' + player.ammo[player.weapon]);
     $('phoneRadio').textContent = G.radio > 0 ? RADIO_NAMES[G.radio] : '关闭';
+    if (NC.Story && $('phoneChapter')) {
+      const si = NC.Story.info();
+      $('phoneChapter').textContent = si.chapter || '—';
+      $('phoneObj').textContent = si.objective || '—';
+    }
   }
   function cycleRadio(dir) {
     if (!player.car) { notify('上车后才能听电台', '#ffd166'); return; }
@@ -1543,7 +1557,7 @@
       p.update(dt);
       if (p.remove) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
       if (p.dead && p.deadT > 14) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
-      if (!p.dead && !p.isCop) {
+      if (!p.dead && !p.isCop && !p.gang && !p.story) {
         const dx = p.x - G.focusX(), dz = p.z - G.focusZ();
         if (dx * dx + dz * dz > 240 * 240) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
       }
@@ -1582,7 +1596,7 @@
         // 行人（头 / 躯干 / 腿 分区判定）
         for (let pi = 0; pi < G.peds.length; pi++) {
           const p = G.peds[pi];
-          if (p.dead) continue;
+          if (p.dead || p.story) continue;
           const dx = b.x - p.x, dz = b.z - p.z, rr = dx * dx + dz * dz;
           if (rr > 0.36) continue;
           const gy = p.mesh.position.y, ry = b.y - gy;
@@ -1599,7 +1613,8 @@
             hitMark(zone === 'head', killed);
             NC.audio.hit(zone === 'head');
             if (killed) {
-              if (!p.isCop) {
+              if (p.gang) notify(zone === 'head' ? '爆头击倒九码头打手' : '击倒九码头打手', '#ffd166');
+              else if (!p.isCop) {
                 if (G.pedCd <= 0) { addWanted(1); G.pedCd = 0.5; notify(zone === 'head' ? '爆头击杀平民 · 通缉 +1' : '击杀平民 · 通缉 +1', '#ff8b6b'); }
               } else notify(zone === 'head' ? '爆头击倒警察' : '击倒警察', '#ffd166');
             }
@@ -1674,6 +1689,8 @@
 
   function updateMission(dt) {
     const m = G.mission;
+    // 主线剧情进行中：暂停随机差事（剧情完结后恢复自由模式差事）
+    if (NC.Story && NC.Story.active()) { missionMark.visible = false; deliveryMark.visible = false; return; }
     const fx = G.focusX(), fz = G.focusZ();
     m.hintT = Math.max(0, (m.hintT || 0) - dt);
     if (m.stage === 0) {
@@ -1990,6 +2007,7 @@
       mctx.beginPath(); mctx.arc(q[0], q[1], 3, 0, 7); mctx.fill();
     }
     for (const pd of G.peds) { if (!pd.dead && pd.isCop) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff8844'; mctx.fillRect(q[0] - 2, q[1] - 2, 4, 4); } } }
+    for (const pd of G.peds) { if (!pd.dead && pd.gang) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff2d4d'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
     // 玩家箭头
     const q = w2s(fx, fz);
     const a = player.car ? player.car.angle : player.angle;
@@ -2096,7 +2114,7 @@
     if (G.phoneOpen) updatePhone();
     const m = G.mission, mb = $('missionBar');
     const jobName = m.type === 'taxi' ? '出租载客' : m.type === 'courier' ? '加急文件' : '快递配送';
-    if (insideCell) mb.classList.add('hidden');
+    if (insideCell || (NC.Story && NC.Story.active())) mb.classList.add('hidden');
     else if (m.stage === 1) {
       mb.classList.remove('hidden'); mb.classList.add('deliver');
       const d = Math.round(Math.hypot(G.focusX() - m.tx, G.focusZ() - m.tz));
@@ -2122,6 +2140,117 @@
     drawMinimap();
   }
 
+  // ============================================================ 剧情系统接口（供 js/story.js 调用）
+  const storyNpcs = new Map();
+  let storyGang = [];
+  // 在 (x,z) 附近找一个不在建筑/水里的落脚点
+  function freeSpot(x, z, r0, r1) {
+    for (let t = 0; t < 180; t++) {
+      const a = Math.random() * Math.PI * 2, d = NC.rand(r0 === undefined ? 2 : r0, r1 === undefined ? 14 : r1);
+      const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      if (NC.inWater(px, pz) || NC.hitAABB(px, pz, 0.7)) continue;
+      return { x: px, z: pz };
+    }
+    return { x: x, z: z };
+  }
+  function storySpawnNpc(id, o) {
+    o = o || {};
+    storyRemoveNpc(id);
+    const look = NC.Chars && NC.Chars.ready ? { model: o.model || 'Male_Adult_12' } : null;
+    const p = new NC.Ped(scene, null, look);
+    p.story = true; p.state = 'story'; p.isCop = false; p.gang = false;
+    p.storyClip = o.clip || 'idle'; p.hp = 99999; p.maxHp = 99999;
+    p.x = o.x; p.z = o.z; p.angle = o.angle || 0;
+    p.mesh.visible = !o.cell;
+    p.mesh.position.set(p.x, NC.groundH(p.x, p.z), p.z); p.mesh.rotation.set(0, p.angle, 0);
+    if (p.ch) { p.ch.play(p.storyClip, { fade: 0 }); p.ch.setWeapon(o.weapon || null); }
+    G.peds.push(p);
+    storyNpcs.set(id, { p: p, cell: o.cell || null });
+    return p;
+  }
+  function storyRemoveNpc(id) {
+    const r = storyNpcs.get(id); if (!r) return;
+    r.p.remove = true;
+    storyNpcs.delete(id);
+  }
+  function storyClearNpcs() { for (const id of Array.from(storyNpcs.keys())) storyRemoveNpc(id); }
+  function storySpawnGang(x, z, n, o) {
+    o = o || {};
+    const models = ['Male_Adult_04', 'Male_Adult_06', 'Male_Adult_07', 'Male_Adult_17', 'Male_Adult_05'];
+    for (let i = 0; i < n; i++) {
+      const q = freeSpot(x, z, 7, 17);
+      const boss = !!o.boss && i === 0;
+      const look = NC.Chars && NC.Chars.ready ? { model: boss ? 'Male_Adult_13' : NC.pick(models) } : null;
+      const p = new NC.Ped(scene, null, look);
+      p.gang = true; p.isCop = false; p.state = 'cop'; p.hp = boss ? 240 : 60; p.maxHp = p.hp;
+      p.x = q.x; p.z = q.z; p.angle = Math.atan2(player.x - q.x, player.z - q.z);
+      p.mesh.visible = true;
+      p.mesh.position.set(p.x, NC.groundH(p.x, p.z), p.z); p.mesh.rotation.set(0, p.angle, 0);
+      if (p.ch) { p.ch.setWeapon('pistol'); p.ch.play('aim1', { fade: 0 }); } else NC.poseHuman(p.mesh, 0, 0, { aim: true });
+      p.shootT = NC.rand(0.9, 1.7);
+      G.peds.push(p);
+      storyGang.push(p);
+    }
+    return n;
+  }
+  function storyGangAlive() {
+    let n = 0;
+    for (const p of storyGang) if (!p.dead && G.peds.indexOf(p) >= 0) n++;
+    return n;
+  }
+  function storyClearGang(removeAll) {
+    if (removeAll) for (const p of storyGang) if (!p.dead) p.remove = true;
+    storyGang = [];
+  }
+  const storyApi = {
+    notify: notify,
+    marker(x, z, color) {
+      storyMark.position.set(x, NC.groundH(x, z), z);
+      const u = storyMark.userData, c = color === undefined ? 0xffc24a : color;
+      u.ring.material.color.setHex(c); u.beam.material.color.setHex(c); u.cone.material.color.setHex(c);
+      storyMark.visible = true;
+    },
+    hideMarker() { if (storyMark) storyMark.visible = false; },
+    spawnNpc: storySpawnNpc, removeNpc: storyRemoveNpc,
+    npcPos(id) { const r = storyNpcs.get(id); return r && r.p && !r.p.remove ? { x: r.p.x, z: r.p.z } : null; },
+    spawnGang: storySpawnGang, gangAlive: storyGangAlive, clearGang: storyClearGang,
+    giveMoney(n) { player.money += n; },
+    heal(n) { player.hp = Math.min(100, player.hp + n); },
+    giveWeapon(kind, mag, ammo) {
+      if (kind === 'shotgun' || kind === 'smg') {
+        player.owned[kind] = true;
+        player.mag[kind] = mag || WEAPONS[kind].mag;
+        player.ammo[kind] = ammo || mag || WEAPONS[kind].mag;
+      } else player.ammo[kind] = Math.min(120, (player.ammo[kind] || 0) + (ammo || 24));
+      selectWeapon(kind);
+    },
+    addWanted(n) { addWanted(n); },
+    wanted() { return G.wanted; },
+    insideCell() { return !!insideCell; },
+    insideKind() { return insideCell ? insideCell.kind : null; },
+    playerPos() { return { x: G.focusX(), z: G.focusZ(), car: !!player.car, hp: player.hp, inside: !!insideCell }; },
+    freeSpot: freeSpot,
+    setDialog(open) {
+      G.dialogOpen = !!open;
+      if (open) {
+        I.mouse.left = false; I.mouse.right = false;
+        if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
+      } else if (G.state === 'play' && !G.panelOpen && !shopOpen) requestLock();
+    },
+    // 结局：把镜头转向橘子洲上空，把时间拨到夜里十点（与剧情“今晚十点”呼应）
+    faceTo(x, z) {
+      const yaw = Math.atan2(x - player.x, z - player.z);
+      player.angle = yaw; cam.yaw = yaw; cam.pitch = -0.06; cam.manualT = 0; snapCamera();
+    },
+    fireworks() {
+      // 结局：把时间拨到夜里十点（与剧情“今晚十点”呼应），夜空下烟花才看得清
+      if (NC.Env && NC.Env.setTime) NC.Env.setTime(22.0);
+      if (NC.Fireworks) NC.Fireworks.trigger(40, false);
+    },
+    // 剧情 NPC 可见性：室内 NPC 只在玩家进入对应室内单元时显示
+    syncNpcs() { for (const r of storyNpcs.values()) { if (r.p && !r.p.remove) r.p.mesh.visible = r.cell ? (r.cell === insideCell) : true; } },
+  };
+
   // ============================================================ 流程控制
   function requestLock() {
     const c = $('game');
@@ -2142,7 +2271,8 @@
     snapCamera();
     requestLock();
     $('lockHint').classList.toggle('hidden', I.mouse.locked);
-    notify('欢迎来到长沙 · 五一广场 · 按 F 上车，跟着黄色标记走', '#9fe8ff');
+    if (NC.Story) NC.Story.start();
+    else notify('欢迎来到长沙 · 五一广场 · 按 F 上车，跟着黄色标记走', '#9fe8ff');
   }
 
   // 鼠标 / 转向灵敏度（0.4× ~ 2.5×，- / = 调整并记住）
@@ -2158,10 +2288,15 @@
       return;
     }
     if (G.state !== 'play') return;
+    if (G.dialogOpen) {
+      // 剧情对话中：E / 回车 / 空格 / F 推进对话，其余按键屏蔽
+      if (code === 'KeyE' || code === 'Enter' || code === 'Space' || code === 'KeyF') { if (NC.Story) NC.Story.advance(); }
+      return;
+    }
     if (G.panelOpen) { if (code === 'Escape') closeShop(); return; }
     if (code === 'KeyF') toggleCar();
     else if (code === 'KeyR') { if (player.onFoot) startReload(); }
-    else if (code === 'Backspace') { resetGame(); snapCamera(); notify('已重新开始', '#9fe8ff'); requestLock(); }
+    else if (code === 'Backspace') { resetGame(); snapCamera(); if (NC.Story) NC.Story.start(); notify('已重新开始', '#9fe8ff'); requestLock(); }
     else if (code === 'Space') { if (player.onFoot) player.jump = true; }
     else if (code === 'Digit1') selectWeapon('fist');
     else if (code === 'Digit2') selectWeapon('pistol');
@@ -2229,16 +2364,17 @@
       return;
     }
 
-    if (player.onFoot) updatePlayerFoot(dt); else updatePlayerCar(dt);
+    if (!G.dialogOpen) { if (player.onFoot) updatePlayerFoot(dt); else updatePlayerCar(dt); }
     updateVehicles(dt);
     updatePeds(dt);
     updateBullets(dt);
     updatePickups(dt);
     if (!insideCell) updateMission(dt);   // 室内暂停差事计时
+    if (NC.Story) NC.Story.update(dt);
     updateWanted(dt);
     updateHeli(dt);
     updateRegen(dt);
-    updateWeaponState(dt);
+    if (!G.dialogOpen) updateWeaponState(dt);
     if (player.ch) player.ch.update(dt);
     animateMarkers(dt);
     NC.particles.update(dt);
@@ -2272,7 +2408,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);
