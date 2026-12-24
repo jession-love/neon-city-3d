@@ -572,10 +572,49 @@
       // 玻璃幕墙
       glass: glassMat('glass'), glassSilver: glassMat('glassSilver'),
       shop0: shopMat('shop0'), shop1: shopMat('shop1'), shop2: shopMat('shop2'), shop3: shopMat('shop3'),
-      pave: std(cc0 ? cc0.get('pave_diff') || T.pave : T.pave, 'pave', {
-        roughness: 0.82, metalness: 0.02, envMapIntensity: 0.28,
-        normalMap: cc0 ? cc0.get('pave_nor') || N.pave : N.pave,
-        roughnessMap: T.paveRough || null, normalScale: new THREE.Vector2(0.7, 0.7),
+      // 人行道：花岗岩方砖（CC0 precast_stone_paving）
+      pave: std(cc0 ? cc0.get('swalk_diff') || T.pave : T.pave, 'pave', {
+        color: cc0 ? 0xf2f0ec : 0xffffff, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.28,
+        normalMap: cc0 ? cc0.get('swalk_nor') || N.pave : N.pave,
+        roughnessMap: cc0 ? cc0.get('swalk_rough') || T.paveRough : T.paveRough || null,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+      }),
+      // 广场铺装：小方砖（CC0 square_brick_paving）
+      plaza: new THREE.MeshStandardMaterial({
+        map: cc0 ? cc0.get('plaza_diff') || T.pave : T.pave,
+        normalMap: cc0 ? cc0.get('plaza_nor') || N.pave : N.pave,
+        roughnessMap: cc0 ? cc0.get('plaza_rough') || null : null,
+        normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.84, metalness: 0.02,
+        envMapIntensity: 0.28, vertexColors: true, color: 0xf0ede8,
+      }),
+      // 绿地草地（CC0 grass_ground）
+      lawn: new THREE.MeshStandardMaterial({
+        map: cc0 ? cc0.get('lawn_diff') || null : null,
+        normalMap: cc0 ? cc0.get('lawn_nor') || null : null,
+        normalScale: new THREE.Vector2(0.32, 0.32), roughness: 0.96, metalness: 0.0,
+        envMapIntensity: 0.14, vertexColors: true,
+      }),
+      // 盲道（行进盲道条状凸棱，CC0 程序化贴图；无贴图时退回顶点黄色）
+      tactile: new THREE.MeshStandardMaterial({
+        map: cc0 ? cc0.get('tactile_diff') || null : null,
+        roughness: 0.72, metalness: 0.0, envMapIntensity: 0.22, vertexColors: true,
+        color: cc0 && cc0.get('tactile_diff') ? 0xffffff : 0xffffff,
+      }),
+      // 城市底面铺装：OSM 数据缺口（如五一广场步行区）显示为花岗岩铺装，避免大片纯灰底
+      ground: (function () {
+        const m = std(cc0 ? cc0.get('swalk_diff') || null : null, 'pave', {
+          color: 0xb2b5ba, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.18,
+          normalMap: cc0 ? cc0.get('swalk_nor') || N.pave : N.pave,
+          normalScale: new THREE.Vector2(0.7, 0.7),
+        });
+        m.vertexColors = false;
+        return m;
+      })(),
+      // 路缘石（花岗岩条石：顶面 + 朝车行道立面）
+      curb: new THREE.MeshStandardMaterial({
+        map: cc0 ? cc0.get('curb_diff') || null : null,
+        roughness: 0.76, metalness: 0.02, envMapIntensity: 0.28, vertexColors: true,
+        color: 0xf4f3f0,
       }),
       road: std(cc0 ? cc0.get('asphalt_diff') || T.asphalt : T.asphalt, 'asphalt', {
         color: cc0 ? 0xeef1f5 : 0xd2d6dc, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.05,
@@ -593,6 +632,9 @@
       NC.Env.reg(MAT.shop0, 0.26, 1.12); NC.Env.reg(MAT.shop1, 0.26, 1.12); NC.Env.reg(MAT.shop2, 0.26, 1.12); NC.Env.reg(MAT.shop3, 0.26, 1.12);
       NC.Env.regWet(MAT.road, 0.34, 0.42, 0.78);
       NC.Env.regWet(MAT.pave, 0.42, 0.35, 0.82);
+      NC.Env.regWet(MAT.plaza, 0.40, 0.38, 0.80);
+      NC.Env.regWet(MAT.curb, 0.46, 0.32, 0.80);
+      NC.Env.regWet(MAT.ground, 0.20, 0.50, 0.80);
     }
   }
 
@@ -639,6 +681,40 @@
     this.i.push(k, k + 1, k + 2);
   };
   WalkGeo.prototype.mesh = function (mat, receive) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setIndex(this.i);
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = receive !== false; m.frustumCulled = false; m.matrixAutoUpdate = false;
+    return m;
+  };
+
+  // 通用四边形（显式法线 + UV）：路缘石顶面与朝车行道的立面
+  function QuadGeo() { this.p = []; this.n = []; this.uv = []; this.c = []; this.i = []; }
+  QuadGeo.prototype.quad = function (x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, nx, ny, nz, u0, v0, u1, v1, u2, v2, u3, v3, r, g, b) {
+    const k = this.p.length / 3;
+    this.p.push(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
+    for (let j = 0; j < 4; j++) this.n.push(nx, ny, nz);
+    this.uv.push(u0, v0, u1, v1, u2, v2, u3, v3);
+    for (let j = 0; j < 4; j++) this.c.push(r, g, b);
+    this.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  };
+  // 朝上四边形（自动修正绕序）：参数顺序 内起点、内终点、外终点、外起点
+  function quadUp(q, x0, z0, x1, z1, x2, z2, x3, z3, y, u0, v0, u1, v1, u2, v2, u3, v3, r, g, b) {
+    const cr = (z1 - z0) * (x2 - x0) - (x1 - x0) * (z2 - z0);
+    if (cr >= 0) q.quad(x0, y, z0, x1, y, z1, x2, y, z2, x3, y, z3, 0, 1, 0, u0, v0, u1, v1, u2, v2, u3, v3, r, g, b);
+    else q.quad(x0, y, z0, x3, y, z3, x2, y, z2, x1, y, z1, 0, 1, 0, u0, v0, u3, v3, u2, v2, u1, v1, r, g, b);
+  }
+  // 任意朝向四边形（自动修正绕序以匹配给定法线）
+  function quadN(q, p, nx, ny, nz, uv, r, g, b) {
+    const ax = p[3] - p[0], ay = p[4] - p[1], az = p[5] - p[2], bx = p[6] - p[0], by = p[7] - p[1], bz = p[8] - p[2];
+    const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+    if (cx * nx + cy * ny + cz * nz >= 0) q.quad(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], nx, ny, nz, uv[0], uv[1], uv[2], uv[3], uv[4], uv[5], uv[6], uv[7], r, g, b);
+    else q.quad(p[0], p[1], p[2], p[9], p[10], p[11], p[6], p[7], p[8], p[3], p[4], p[5], nx, ny, nz, uv[0], uv[1], uv[6], uv[7], uv[4], uv[5], uv[2], uv[3], r, g, b);
+  }
+  QuadGeo.prototype.mesh = function (mat, receive) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -765,8 +841,14 @@
     NC.groundH = function () { return 0.03; };
 
     // ---------------------------------------------------------- 地面 / 水面 / 岛屿 / 绿地
-    const groundM = new THREE.Mesh(new THREE.PlaneGeometry(9800, 8800), new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.9, metalness: 0.02, envMapIntensity: 0.12 }));
-    groundM.rotation.x = -PI / 2; groundM.position.set(0, -0.02, 0); groundM.receiveShadow = true; scene.add(groundM);
+    const gGeo = new THREE.PlaneGeometry(9800, 8800, 1, 1);
+    {
+      const uv = gGeo.attributes.uv, pos = gGeo.attributes.position, gs = 1 / 4.5;   // 每 4.5m 一周期（1.1m 大石板）
+      for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) * gs, pos.getY(i) * gs);
+    }
+    const groundM = new THREE.Mesh(gGeo, MAT.ground);
+    // 底面下沉到 -0.6：与广场/草地/水面拉开深度差，避免远距离深度精度不足导致共面条纹（z-fighting）
+    groundM.rotation.x = -PI / 2; groundM.position.set(0, -0.6, 0); groundM.receiveShadow = true; scene.add(groundM);
 
     const waterMat = new THREE.MeshStandardMaterial({ color: 0x123f5e, roughness: 0.22, metalness: 0.35 });
     const fgWater = new FlatGeo();
@@ -778,14 +860,28 @@
     for (let i = 0; i < islands.length; i++) addPolyFlat(fgIsland, islands[i], 1, 0.036, 0.2, 0.42, 0.28);
     const islandMesh = fgIsland.mesh(new THREE.MeshLambertMaterial({ vertexColors: true }), true); scene.add(islandMesh);
 
-    // 绿地
-    const GREEN_COL = [[0.16, 0.38, 0.25], [0.13, 0.31, 0.21], [0.22, 0.45, 0.28], [0.17, 0.48, 0.28], [0.42, 0.44, 0.36]];
-    const fgGreen = new FlatGeo();
+    // 广场铺装（g[0]=4 或核心区公共广场）与绿地草地：均铺 CC0 世界坐标 UV
+    // 绿地色调（偏绿）；广场用中性暖灰，避免把铺装染成绿色
+    const GREEN_COL = [[0.82, 0.94, 0.80], [0.74, 0.90, 0.72], [0.86, 0.96, 0.82], [0.80, 0.96, 0.78], [0.96, 0.95, 0.92]];
+    const PLAZA_COL = [[0.95, 0.94, 0.92], [0.92, 0.91, 0.89], [0.97, 0.95, 0.92], [0.93, 0.92, 0.90]];
+    // 贴图周期：广场小方砖（16 格/周期）约 3.2m → 0.31；草地约 3.2m → 0.31
+    const fgPlaza = new FlatGeo(); fgPlaza.uvOn = true; fgPlaza.uvScale = 0.31;
+    const fgLawn = new FlatGeo(); fgLawn.uvOn = true; fgLawn.uvScale = 0.2;
     for (let i = 0; i < C.g.length; i++) {
-      const g = C.g[i], col = GREEN_COL[g[0]] || GREEN_COL[0];
-      addPolyFlat(fgGreen, g, 1, 0.03 + (i % 5) * 0.0012, col[0], col[1], col[2]);
+      const g = C.g[i], kind = g[0];
+      let cx = 0, cz = 0, nn = (g.length - 1) >> 1;
+      for (let k = 0; k < nn; k++) { cx += g[1 + k * 2]; cz += g[2 + k * 2]; }
+      cx /= nn; cz /= nn;
+      // 核心商圈广场（五一广场/黄兴广场/芙蓉广场等）与 g[0]=4 用石板铺装，其余为草地
+      const isSquare = kind === 4 || (Math.hypot(cx + 498, cz + 287) < 850 && Math.abs(polyArea(g, 1)) < 22000);
+      const col = isSquare ? (kind === 4 ? PLAZA_COL[0] : PLAZA_COL[i % PLAZA_COL.length]) : (GREEN_COL[kind] || GREEN_COL[0]);
+      // 高度分层：广场 0.028~0.0316、草地 0.0332~0.0368（互不重叠，且都低于车行道 0.045+），避免共面闪烁
+      const fg = isSquare ? fgPlaza : fgLawn;
+      const y = isSquare ? 0.028 + (i % 5) * 0.0009 : 0.0332 + (i % 5) * 0.0005;
+      addPolyFlat(fg, g, 1, y, col[0], col[1], col[2]);
     }
-    const greenMesh = fgGreen.mesh(new THREE.MeshLambertMaterial({ vertexColors: true }), true); scene.add(greenMesh);
+    if (fgPlaza.p.length) { const pm = fgPlaza.mesh(MAT.plaza, true); scene.add(pm); }
+    if (fgLawn.p.length) { const lm = fgLawn.mesh(MAT.lawn, true); scene.add(lm); }
 
     // 铁路
     const fgRail = new FlatGeo();
@@ -806,7 +902,8 @@
     const fgRoad = new FlatGeo();
     fgRoad.uvOn = true; fgRoad.uvScale = 0.22;
     const fgWalk = new WalkGeo();
-    const fgCurb = new FlatGeo();
+    const fgTactile = new WalkGeo();
+    const fgCurb = new QuadGeo();
     const fgMark = new FlatGeo();
     for (let i = 0; i < C.r.length; i++) {
       const r = C.r[i], cls = r[0], rc = ROAD[cls] || ROAD[5];
@@ -817,7 +914,7 @@
       const sw = SW[cls] || 0;
       const wj = (hashf(i * 1.37) - 0.5) * 0.06;
       const wr = 0.40 + wj, wg = 0.39 + wj, wb = 0.365 + wj * 0.8;
-      const wy = 0.043 + (i % 3) * 0.0006;
+      const wy = rc.y + 0.026 + (i % 3) * 0.0006;   // 人行道略高于车行道（路缘石露出约 3cm）
       for (let k = 2; k < r.length - 2; k += 2) {
         const ax = r[k], az = r[k + 1], bx = r[k + 2], bz = r[k + 3];
         const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
@@ -827,34 +924,38 @@
         const b0x = bx + ex - nx * hw, b0z = bz + ez - nz * hw, b1x = bx + ex + nx * hw, b1z = bz + ez + nz * hw;
         fgRoad.tri(a0x, y, a0z, b0x, y, b0z, b1x, y, b1z, cr, cg, cb);
         fgRoad.tri(a0x, y, a0z, b1x, y, b1z, a1x, y, a1z, cr, cg, cb);
-        // 人行道（两侧）：铺装砖贴图 + 盲道 + 路缘石
+        // 人行道（两侧）：花岗岩方砖贴图（4×4 块/周期，约 2.2m 一周期）+ 盲道 + 路缘石
         if (sw > 0 && !bridge) {
-          const vl = L / 3, vw = sw / 3, br = 0.93 + hashf(i * 2.3 + k) * 0.12;
+          const vl = L / 2.2, vw = sw / 2.2, br = 0.94 + hashf(i * 2.3 + k) * 0.12;
           for (let s = -1; s <= 1; s += 2) {
             const i0x = ax - ex + nx * hw * s, i0z = az - ez + nz * hw * s;
             const i1x = bx + ex + nx * hw * s, i1z = bz + ez + nz * hw * s;
             const o0x = ax - ex + nx * (hw + sw) * s, o0z = az - ez + nz * (hw + sw) * s;
             const o1x = bx + ex + nx * (hw + sw) * s, o1z = bz + ez + nz * (hw + sw) * s;
-            fgWalk.tri(i0x, wy, i0z, 0, 0, i1x, i1z, vl, 0, o1x, o1z, vl, vw, br, br * 0.985, br * 0.955);
-            fgWalk.tri(i0x, wy, i0z, 0, 0, o1x, o1z, vl, vw, o0x, o0z, 0, vw, br, br * 0.985, br * 0.955);
-            // 盲道（距路缘 0.9m，宽 0.35m，黄色）
+            fgWalk.tri(i0x, wy, i0z, 0, 0, i1x, i1z, vl, 0, o1x, o1z, vl, vw, br, br * 0.995, br * 0.985);
+            fgWalk.tri(i0x, wy, i0z, 0, 0, o1x, o1z, vl, vw, o0x, o0z, 0, vw, br, br * 0.995, br * 0.985);
+            // 盲道（距路缘 0.9m，宽 0.35m，行进盲道条状凸棱贴图，0.3m 一块砖）
             if (sw > 2.4) {
               const t0 = 0.9, t1 = 1.25;
               const a0x = ax - ex + nx * (hw + t0) * s, a0z = az - ez + nz * (hw + t0) * s;
               const a1x = bx + ex + nx * (hw + t0) * s, a1z = bz + ez + nz * (hw + t0) * s;
               const b0x = ax - ex + nx * (hw + t1) * s, b0z = az - ez + nz * (hw + t1) * s;
               const b1x = bx + ex + nx * (hw + t1) * s, b1z = bz + ez + nz * (hw + t1) * s;
-              const ty = wy + 0.003;
-              fgWalk.tri(a0x, ty, a0z, 0, 0, a1x, a1z, vl, 0, b1x, b1z, vl, 0.12, 0.78, 0.66, 0.36);
-              fgWalk.tri(a0x, ty, a0z, 0, 0, b1x, b1z, vl, 0.12, b0x, b0z, 0, 0.12, 0.78, 0.66, 0.36);
+              const ty = wy + 0.003, tu = L / 0.3, tv = (t1 - t0) / 0.3;
+              fgTactile.tri(a0x, ty, a0z, 0, 0, a1x, a1z, tu, 0, b1x, b1z, tu, tv, 1, 1, 0.98);
+              fgTactile.tri(a0x, ty, a0z, 0, 0, b1x, b1z, tu, tv, b0x, b0z, 0, tv, 1, 1, 0.98);
             }
-            // 路缘石
-            const cw = 0.3, cy = wy + 0.004;
+            // 路缘石：顶面（花岗岩条石，0.5m 一块）+ 朝车行道的立面
+            const cw = 0.3, cy = wy + 0.004, ry = rc.y;
             const c0x = i0x, c0z = i0z, c1x = i1x, c1z = i1z;
             const c2x = ax - ex + nx * (hw + cw) * s, c2z = az - ez + nz * (hw + cw) * s;
             const c3x = bx + ex + nx * (hw + cw) * s, c3z = bz + ez + nz * (hw + cw) * s;
-            fgCurb.tri(c0x, cy, c0z, c1x, cy, c1z, c3x, cy, c3z, 0.6, 0.59, 0.55);
-            fgCurb.tri(c0x, cy, c0z, c3x, cy, c3z, c2x, cy, c2z, 0.6, 0.59, 0.55);
+            const cvl = L / 1.0, cb = 0.90 + hashf(i * 3.1 + k) * 0.08;
+            // 顶面：内→外 为 u(0..1)，沿路为 v
+            quadUp(fgCurb, c0x, c0z, c1x, c1z, c3x, c3z, c2x, c2z, cy, 0, 0, 0, cvl, 1, cvl, 1, 0, cb, cb * 0.995, cb * 0.985);
+            // 立面（法线朝车行道 -n*s）：底边 ry，顶边 cy
+            quadN(fgCurb, [c0x, ry, c0z, c1x, ry, c1z, c1x, cy, c1z, c0x, cy, c0z], -nx * s, 0, -nz * s,
+              [0, 0, 0, cvl, 1, cvl, 1, 0], cb * 0.62, cb * 0.615, cb * 0.60);
           }
         }
         // 标线
@@ -1067,7 +1168,8 @@
       }
     }
     scene.add(fgWalk.mesh(MAT.pave, true));
-    scene.add(fgCurb.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.25 }), true));
+    if (fgTactile.p.length) scene.add(fgTactile.mesh(MAT.tactile, true));
+    scene.add(fgCurb.mesh(MAT.curb, true));
     W.roadMesh = fgRoad.mesh(MAT.road, true);
     scene.add(W.roadMesh);
     scene.add(fgMark.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.03, envMapIntensity: 0.3 }), false));
