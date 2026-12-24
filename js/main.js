@@ -278,6 +278,11 @@
       u.cone.position.y = 5.0 + Math.sin(G.time * 3) * 0.5;
       u.cone.rotation.y += dt * 2.6;
       u.beam.material.opacity = 0.12 + Math.sin(G.time * 4) * 0.05;
+      // 剧情光柱：走到跟前（<6.5m）就收掉光柱，只留地面光环，避免贴近时整屏泛黄挡住 NPC
+      if (mk === storyMark) {
+        const dd = Math.hypot(player.x - mk.position.x, player.z - mk.position.z);
+        u.beam.visible = dd > 6.5;
+      }
     }
   }
 
@@ -2145,11 +2150,22 @@
   let storyGang = [];
   // 在 (x,z) 附近找一个不在建筑/水里的落脚点
   function freeSpot(x, z, r0, r1) {
+    const lo = r0 === undefined ? 2 : r0, hi = r1 === undefined ? 14 : r1;
     for (let t = 0; t < 180; t++) {
-      const a = Math.random() * Math.PI * 2, d = NC.rand(r0 === undefined ? 2 : r0, r1 === undefined ? 14 : r1);
+      const a = Math.random() * Math.PI * 2, d = NC.rand(lo, hi);
       const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
       if (NC.inWater(px, pz) || NC.hitAABB(px, pz, 0.7)) continue;
       return { x: px, z: pz };
+    }
+    // 随机取点全被挡住（比如目标坐标本身就在大楼里）：向外螺旋找最近的可站立点
+    for (let d = Math.max(1.5, Math.min(lo, hi)); d <= 180; d += 1.5) {
+      const n = Math.max(10, Math.round(d * 1.8));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+        if (NC.inWater(px, pz) || NC.hitAABB(px, pz, 0.9)) continue;
+        return { x: px, z: pz };
+      }
     }
     return { x: x, z: z };
   }
@@ -2208,11 +2224,12 @@
       storyMark.position.set(x, NC.groundH(x, z), z);
       const u = storyMark.userData, c = color === undefined ? 0xffc24a : color;
       u.ring.material.color.setHex(c); u.beam.material.color.setHex(c); u.cone.material.color.setHex(c);
+      u.beam.visible = true;
       storyMark.visible = true;
     },
     hideMarker() { if (storyMark) storyMark.visible = false; },
     spawnNpc: storySpawnNpc, removeNpc: storyRemoveNpc,
-    npcPos(id) { const r = storyNpcs.get(id); return r && r.p && !r.p.remove ? { x: r.p.x, z: r.p.z } : null; },
+    npcPos(id) { const r = storyNpcs.get(id); return r && r.p && !r.p.remove ? { x: r.p.x, z: r.p.z, cell: !!r.cell } : null; },
     spawnGang: storySpawnGang, gangAlive: storyGangAlive, clearGang: storyClearGang,
     giveMoney(n) { player.money += n; },
     heal(n) { player.hp = Math.min(100, player.hp + n); },

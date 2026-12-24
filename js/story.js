@@ -162,7 +162,12 @@
     o = o || {};
     return {
       t: text, sub: o.sub,
-      enter: function () { S.dlgDone = false; if (o.enter) o.enter(); },
+      enter: function () {
+        S.dlgDone = false;
+        const n = api().npcPos(npcId);
+        if (n && !n.cell) { S.mk = { x: n.x, z: n.z }; api().marker(n.x, n.z, 0xffc24a); }
+        if (o.enter) o.enter();
+      },
       tick: function () {
         if (S.dlg) return false;
         if (S.dlgDone) { if (o.done && !o.done()) return false; return true; }
@@ -173,7 +178,7 @@
         }
         return false;
       },
-      leave: function () { if (o.leave) o.leave(); },
+      leave: function () { api().hideMarker(); if (o.leave) o.leave(); },
     };
   }
   // ⑥ 战斗：击倒所有打手（already=true 表示打手已由上一步放好）
@@ -216,9 +221,17 @@
     if (x === null) { x = -250; z = 144; }
     return api().freeSpot(x + (dx || 0), z + (dz || 0), r0 === undefined ? 4 : r0, r1 === undefined ? 20 : r1);
   }
+  function fixedSpot(name, dx, dz) {
+    const C = window.NC_CITY, P = (C && C.p) || [];
+    let x = null, z = null;
+    for (let i = 0; i < P.length; i++) if (P[i][2] === name) { x = P[i][0]; z = P[i][1]; break; }
+    if (x === null) { x = -250; z = 40; }
+    return api().freeSpot(x + (dx || 0), z + (dz || 0), 0.3, 1.4);
+  }
   function spot(key) {
     if (!S.pos[key]) {
-      if (key === 'guojin') S.pos[key] = lm('国金中心', 0, 0, 18, 40);
+      // 国金中心坐标在裙楼正中（进不去），固定取南门大屏下的广场，别用随机半径
+      if (key === 'guojin') S.pos[key] = fixedSpot('国金中心', 0, 64);
       else if (key === 'huangxing') S.pos[key] = lm('黄兴广场', 0, 0, 4, 18);
       else if (key === 'tianxin') S.pos[key] = lm('天心阁', 0, 0, 4, 18);
       else if (key === 'dufu') S.pos[key] = lm('杜甫江阁', 0, 0, 4, 18);
@@ -249,8 +262,12 @@
   // 室外 NPC：站在标记点旁边，面向标记点
   function npcAt(id, p, model, clip, ox, oz) {
     ox = ox === undefined ? 1.8 : ox; oz = oz === undefined ? 1.2 : oz;
-    const x = p.x + ox, z = p.z + oz;
-    api().spawnNpc(id, { x: x, z: z, angle: Math.atan2(-ox, -oz), model: model, clip: clip || 'idle' });
+    let x = p.x + ox, z = p.z + oz;
+    // 偏移点若落在墙里/水里，改到标记点附近最近的可站立位置
+    if (NC.hitAABB && (NC.hitAABB(x, z, 0.5) || NC.inWater(x, z))) {
+      const q = api().freeSpot(p.x, p.z, 1.3, 2.6); x = q.x; z = q.z;
+    }
+    api().spawnNpc(id, { x: x, z: z, angle: Math.atan2(p.x - x, p.z - z), model: model, clip: clip || 'idle' });
     return { x: x, z: z };
   }
 
@@ -289,8 +306,8 @@
     kicker: 'CHAPTER 1', tag: '第一章', title: '第一章 · 第一单', sub: '国金中心，小满',
     steps: [
       sOutside('带着货箱离开粉面馆', { sub: '走到门口按 E 离开' }),
-      sGoto('把货箱送到国金中心（小满在等）', function () { return spot('guojin'); }, 6.5, {
-        sub: '路远的话，路边找辆车（F 上车）',
+      sGoto('把货箱送到国金中心南门广场（小满在等）', function () { return spot('guojin'); }, 6.5, {
+        sub: '国金中心进不去，小满在「长沙国金中心」大屏下的广场 · 路远可路边按 F 上车',
         arrive: function (p) { npcAt('man', p, 'Female_Adult_13', 'idle-phone', 1.8, 1.4); },
       }),
       sNpc('和小满说话', 'man', [
