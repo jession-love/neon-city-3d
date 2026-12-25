@@ -230,6 +230,7 @@
   <div class="hud-top">
     <div id="storyBar" class="story hidden"><span class="s-ch" id="storyCh">序章</span><span class="s-obj" id="storyObj"></span><span class="s-dist" id="storyDist"></span><span class="s-sub" id="storySub"></span></div>
     <div id="missionBar" class="mission hidden"><div id="missionText" class="mtxt"></div><div class="mtimer"><i id="missionFill"></i></div></div>
+    <div id="eventBar" class="mission hidden" style="border-color:rgba(255,139,107,0.6)"><div id="eventText" class="mtxt"></div><div class="mtimer"><i id="eventFill" style="background:linear-gradient(90deg,#ff6b6b,#ffd166)"></i></div></div>
   </div>
   <div id="notes"></div>
   <div class="hud-br">
@@ -240,7 +241,7 @@
   </div>
   <div class="hud-bl">
     <div class="row"><span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>开火</span><span><b>右键</b>举枪</span><span><b>R</b>换弹</span></div>
-    <div class="row"><span><b>F</b>上下车 / 抢车</span><span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span><span><b>1-6 / 滚轮</b>武器</span><span><b>Tab</b>武器轮盘</span></div>
+    <div class="row"><span><b>F</b>上下车 / 抢车</span><span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头互动</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span><span><b>1-6 / 滚轮</b>武器</span><span><b>Tab</b>武器轮盘</span></div>
     <div class="row"><span><b>E</b>进入建筑 / 商店互动</span><span><b>N</b>手机</span><span><b>[ ]</b>车载电台</span><span><b>T</b>时间</span><span><b>Y</b>天气</span><span><b>G</b>橘子洲烟花</span><span><b>P</b>画质</span><span><b>- / =</b>灵敏度</span><span><b>Backspace</b>重新开始</span></div>
   </div>
   <div id="cross"><i></i><b></b><s></s><u></u><em></em></div>
@@ -289,6 +290,7 @@
   <div class="prow"><span>武器</span><b id="phoneWeapon">手枪</b></div>
   <div class="prow"><span>小弟</span><b id="phoneHomies">0 / 4</b></div>
   <div class="prow"><span>等级 / 声望</span><b id="phoneLevel">Lv.1 · 0</b></div>
+  <div class="prow"><span>城市收集</span><b id="phoneCollect">0 / 24</b></div>
   <div class="prow"><span>当前任务</span><b id="phoneJob" style="max-width:150px;font-size:11.5px;line-height:1.35">自由模式</b></div>
   <div class="prow"><span>电台</span><b id="phoneRadio">关闭</b></div>
   <div class="prow"><span>主线</span><b id="phoneChapter">—</b></div>
@@ -315,7 +317,8 @@
       <div class="feat"><i></i>收小弟（H）· 靠近 18 米内按 H 收编路人并肩作战 · 击杀掉落现金</div>
       <div class="feat"><i></i>6 星通缉 · 特警 / 警用直升机 / 军队主战坦克与装甲运兵车 · 可抢坦克开炮</div>
       <div class="feat"><i></i>骨骼动画人物 · 公交站/长椅/花坛街景</div>
-      <div class="feat"><i></i>任务中心（J）· 10 类地标玩法 · 声望等级解锁与最佳成绩</div>
+      <div class="feat"><i></i>任务中心（J）· 10 类地标玩法 · 声望等级解锁与竞速最佳成绩</div>
+      <div class="feat"><i></i>24 处城市收集（旧船票 / 老照片 / 霓虹涂鸦）· 街头随机事件（K 互动）</div>
       <div class="feat"><i></i>主线「湘江旧渡」· 6 章剧情 · 对话与对决</div>
       <div class="feat"><i></i>武装国度 · 星城理发 · 潮流服饰</div>
       <div class="feat"><i></i>8 家可进入店铺 · 便利店 / 枪店 / 粉面馆 / 酒吧 / 网咖</div>
@@ -326,7 +329,7 @@
       <span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>攻击</span>
       <span><b>F</b>上下车 / 抢车</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span>
       <span><b>右键</b>举枪</span><span><b>1-6 / 滚轮</b>切换武器</span><span><b>Tab</b>武器轮盘</span>
-      <span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>左键</b>开炮（驾驶坦克）</span>
+      <span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头事件互动</span><span><b>左键</b>开炮（驾驶坦克）</span>
       <span><b>E</b>进入建筑 / 商店</span><span><b>N</b>手机</span><span><b>[ ]</b>电台</span><span><b>R</b>换弹</span><span><b>Backspace</b>重开</span>
     </div>
     <button id="startBtn">开始游戏</button>
@@ -373,6 +376,7 @@
 <script src="js/fireworks.js"></script>
 <script src="js/story.js"></script>
 <script src="js/jobs.js"></script>
+<script src="js/worldevents.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

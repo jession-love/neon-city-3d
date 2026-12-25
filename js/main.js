@@ -249,6 +249,7 @@
 
     resetGame();
     initJobs();
+    initEvents();
     try { const sv = parseFloat(localStorage.getItem('nc3d_sens')); if (sv >= 0.4 && sv <= 2.5) G.sens = Math.round(sv * 10) / 10; } catch (e) {}
     G.state = 'menu';
   }
@@ -1466,6 +1467,20 @@
       if (id) { if (NC.Jobs.accept(id)) closeJobBoard(); else renderJobBoard(); }
     });
   }
+  function initEvents() {
+    if (!NC.Events) return;
+    NC.Events.init({
+      G: G, player: player, NC: NC, scene: scene, notify: notify,
+      freeSpot: freeSpot, dropCash: dropCash, addWanted: addWanted, spawnFleePed: spawnFleePed, addVehicle: addVehicle, audio: NC.audio,
+      focus: function () { return { x: G.focusX(), z: G.focusZ() }; },
+      setMark: function (which, x, z) {
+        const m = which === 1 ? deliveryMark : missionMark;
+        if (!m) return;
+        m.position.set(x, NC.groundH(x, z), z); m.visible = true;
+      },
+      hideMarks: function () { missionMark.visible = false; deliveryMark.visible = false; },
+    });
+  }
   function openJobBoard() {
     if (G.state !== 'play' || G.dialogOpen || !NC.Jobs) return;
     G.panelOpen = true; G.jobBoardOpen = true;
@@ -1484,6 +1499,10 @@
     let h = '<h3>任务中心 <span style="font-size:12px;color:#8be9ff">J 关闭</span></h3>';
     h += '<div class="psub">完成差事与地标玩法获得现金、声望与经验，升级解锁新任务与小弟上限</div>';
     h += '<div class="jstats"><span>等级 Lv.' + P.level + '</span><span>经验 ' + P.xp + ' / ' + NC.Jobs.xpNeed(P.level) + '</span><span>声望 ' + P.rep + '</span><span>完成 ' + P.completed + ' / 失败 ' + P.failed + '</span></div>';
+    if (NC.Events) {
+      const bk = Object.keys(P.best || {});
+      h += '<div class="jstats" style="gap:10px"><span>城市收集 ' + NC.Events.collectCount() + ' / ' + NC.Events.collectTotal() + '</span><span>街头事件 ' + NC.Events.P.eventsDone + '</span><span>竞速纪录 ' + bk.length + (bk.length ? '（' + bk.slice(0, 2).join('、') + '）' : '') + '</span></div>';
+    }
     if (act) {
       h += '<div class="jitem" style="background:rgba(255,216,74,0.12)"><div><div class="jname">当前任务 · ' + act.def.name + '</div><div class="jmeta">' + (act.text || '') + '</div></div><button id="jobCancel" style="background:#ff8b6b">取消</button></div>';
     }
@@ -1578,6 +1597,7 @@
     $('phoneWeapon').textContent = WEAPONS[player.weapon].name + (player.weapon === 'fist' ? '' : ' · ' + player.mag[player.weapon] + '/' + player.ammo[player.weapon]);
     if ($('phoneHomies')) $('phoneHomies').textContent = G.peds.filter(p => p.homie && !p.dead).length + ' / ' + (NC.Jobs ? NC.Jobs.homieCap() : 4);
     if (NC.Jobs && $('phoneLevel')) $('phoneLevel').textContent = 'Lv.' + NC.Jobs.level() + ' · ' + NC.Jobs.rep();
+    if (NC.Events && $('phoneCollect')) $('phoneCollect').textContent = NC.Events.collectCount() + ' / ' + NC.Events.collectTotal();
     if (NC.Jobs && $('phoneJob')) {
       const jh = NC.Jobs.hud(), aj = NC.Jobs.active();
       $('phoneJob').textContent = jh ? jh.name + ' · ' + jh.text : (aj ? aj.def.name : '自由模式 · 按 J 接单');
@@ -2543,6 +2563,18 @@
     if (m.stage === 1) dot(m.tx, m.tz, '#45f0d8', pulse);
     const jh = NC.Jobs && NC.Jobs.hud();
     if (jh) dot(jh.x, jh.z, '#ffd84a', pulse + 1);
+    if (NC.Events) {
+      const eh = NC.Events.hud();
+      if (eh) dot(eh.x, eh.z, '#ff6b6b', pulse + 1);
+      for (const c of NC.Events.collectibles()) {
+        if (c.found) continue;
+        const q = w2s(c.x, c.z);
+        if (q[0] < -4 || q[0] > S + 4 || q[1] < -4 || q[1] > S + 4) continue;
+        mctx.fillStyle = '#8be9ff';
+        mctx.beginPath(); mctx.moveTo(q[0], q[1] - 2.8); mctx.lineTo(q[0] + 2.8, q[1]);
+        mctx.lineTo(q[0], q[1] + 2.8); mctx.lineTo(q[0] - 2.8, q[1]); mctx.closePath(); mctx.fill();
+      }
+    }
     for (const v of G.vehicles) {
       if (v.dead || v.driver !== 'police') continue;
       const q = w2s(v.x, v.z);
@@ -2702,6 +2734,15 @@
       $('missionText').textContent = '前往黄色标记接取「' + jobName + '」· 距离 ' + d + ' 米';
       $('missionFill').style.width = '100%';
     } else mb.classList.add('hidden');
+    const eb = $('eventBar');
+    if (eb) {
+      const eh = NC.Events && NC.Events.hud();
+      if (eh) {
+        eb.classList.remove('hidden');
+        $('eventText').textContent = '[' + eh.name + '] ' + eh.text + ' · ' + eh.dist + ' 米 · 剩余 ' + Math.ceil(eh.timer) + ' 秒';
+        $('eventFill').style.width = NC.clamp(eh.timer / eh.maxTimer * 100, 0, 100) + '%';
+      } else eb.classList.add('hidden');
+    }
     const de = $('district'); if (de) de.textContent = insideCell ? '室内 · ' + insideCell.name : districtName(G.focusX(), G.focusZ());
     const ei = $('envInfo');
     if (ei && NC.Env) { const lb = NC.Env.label(); if (lb !== envLabelCache) { envLabelCache = lb; ei.textContent = lb; } }
@@ -2894,6 +2935,7 @@
     else if (code === 'Digit6') selectWeapon('grenade');
     else if (code === 'KeyH') recruitHomie();
     else if (code === 'KeyJ') openJobBoard();
+    else if (code === 'KeyK') { if (NC.Events) NC.Events.interact(); }
     else if (code === 'KeyQ') cycleWeapon(-1);
     else if (code === 'KeyE') {
       if (insideCell) insideInteract(insideCell);
@@ -2969,6 +3011,7 @@
     updateBullets(dt);
     updateProjectiles(dt);
     updatePickups(dt);
+    if (NC.Events) NC.Events.update(dt);
     if (!insideCell) {
       const aj = NC.Jobs && NC.Jobs.active();
       if (aj && !aj.legacy) { missionMark.visible = false; deliveryMark.visible = false; NC.Jobs.update(dt); }
@@ -3012,7 +3055,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, openJobBoard, closeJobBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, openJobBoard, closeJobBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);
