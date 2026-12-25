@@ -248,6 +248,7 @@
     addEventListener('resize', onResize);
 
     resetGame();
+    initJobs();
     try { const sv = parseFloat(localStorage.getItem('nc3d_sens')); if (sv >= 0.4 && sv <= 2.5) G.sens = Math.round(sv * 10) / 10; } catch (e) {}
     G.state = 'menu';
   }
@@ -335,10 +336,12 @@
     if (player.ch) rebuildPlayerMesh(); else if (player.mesh) NC.setHumanWeapon(player.mesh, 'pistol');
     if (player.ch) player.ch.setWeapon('pistol');
     if (G.heli) { scene.remove(G.heli.mesh); G.heli = null; }
-    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false;
+    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false;
     if ($('shop')) $('shop').classList.add('hidden');
+    if ($('jobBoard')) $('jobBoard').classList.add('hidden');
     if ($('phone')) $('phone').classList.add('hidden');
     if ($('wheel')) $('wheel').classList.add('hidden');
+    if (NC.Jobs) NC.Jobs.resetActive();
     const sp = W().spawn || { x: -250, z: 144, angle: -Math.PI / 2 };
     // 开局赠送：霓虹摩托
     const mp = giftMotoSpot(sp);
@@ -546,8 +549,9 @@
   // 按 H 收编附近路人为小弟（最多 4 人）：跟随玩家、遇敌自动开火
   function recruitHomie() {
     if (G.state !== 'play' || insideCell) return;
+    const cap = NC.Jobs ? NC.Jobs.homieCap() : 4;
     const n = G.peds.filter(p => p.homie && !p.dead).length;
-    if (n >= 4) { notify('小弟已满（4 / 4）', '#ffd166'); return; }
+    if (n >= cap) { notify('小弟已满（' + n + ' / ' + cap + '）', '#ffd166'); return; }
     if (player.car) {
       if (Math.abs(player.car.speed) > 8) { notify('先减速停车，再按 H 收小弟', '#ffd166'); return; }
       exitCar();
@@ -560,7 +564,7 @@
     if (best.ch) best.ch.setWeapon('smg'); else NC.setHumanWeapon(best.mesh, 'smg');
     NC.particles.ring(best.x, 1.2, best.z, 0.3, 0.8, 0.5, 12);
     NC.audio.ok();
-    notify('收编小弟（' + (n + 1) + ' / 4）· 会跟着你并自动开火', '#7dffb2');
+    notify('收编小弟（' + (n + 1) + ' / ' + cap + '）· 会跟着你并自动开火', '#7dffb2');
   }
   function spawnFleePed(x, z) {
     const p = new NC.Ped(scene, null, NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg());
@@ -1273,6 +1277,7 @@
     cam.yaw = sp.angle - 0.6; cam.pitch = 0.22; cam.manualT = 0; cam.kickP = 0; cam.kickY = 0;
     player.reloadT = 0; player.shootAnimT = 0; player.jumpAnimT = 0; player.bloom = 0; player.gunKick = 0;
     for (const pr of G.proj) scene.remove(pr.mesh); G.proj = [];
+    if (NC.Jobs) NC.Jobs.resetActive();
     G.wanted = 0; G.heat = 0; clearPolice();
     G.state = 'play';
     $('wasted').classList.add('hidden');
@@ -1436,6 +1441,59 @@
     $('shop').classList.add('hidden');
     if (G.state === 'play') requestLock();
   }
+  // ============================================================ 任务中心
+  function initJobs() {
+    if (!NC.Jobs) return;
+    NC.Jobs.init({
+      G: G, player: player, NC: NC, scene: scene, notify: notify,
+      freeSpot: freeSpot, addVehicle: addVehicle, spawnFleePed: spawnFleePed, audio: NC.audio,
+      focus: function () { return { x: G.focusX(), z: G.focusZ() }; },
+      setMark: function (which, x, z) {
+        const m = which === 1 ? deliveryMark : missionMark;
+        if (!m) return;
+        m.position.set(x, NC.groundH(x, z), z); m.visible = true;
+      },
+      hideMarks: function () { missionMark.visible = false; deliveryMark.visible = false; },
+      startLegacy: function (type) { pickMissionStart(); G.mission.type = type; G.mission.stage = 0; G.mission.cool = 0; },
+      cancelLegacy: function () { G.mission.stage = 0; G.mission.cool = 0.8; deliveryMark.visible = false; },
+    });
+    const jp = $('jobPanel');
+    if (jp) jp.addEventListener('click', function (e) {
+      const t = e.target;
+      if (t.id === 'jobClose') { closeJobBoard(); return; }
+      if (t.id === 'jobCancel') { NC.Jobs.cancel(); renderJobBoard(); return; }
+      const id = t.getAttribute && t.getAttribute('data-job');
+      if (id) { if (NC.Jobs.accept(id)) closeJobBoard(); else renderJobBoard(); }
+    });
+  }
+  function openJobBoard() {
+    if (G.state !== 'play' || G.dialogOpen || !NC.Jobs) return;
+    G.panelOpen = true; G.jobBoardOpen = true;
+    if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
+    NC.audio.ui(); renderJobBoard();
+    $('jobBoard').classList.remove('hidden');
+  }
+  function closeJobBoard() {
+    G.jobBoardOpen = false; G.panelOpen = false;
+    $('jobBoard').classList.add('hidden');
+    if (G.state === 'play') requestLock();
+  }
+  function renderJobBoard() {
+    const el = $('jobPanel'); if (!el || !NC.Jobs) return;
+    const P = NC.Jobs.P, act = NC.Jobs.active();
+    let h = '<h3>任务中心 <span style="font-size:12px;color:#8be9ff">J 关闭</span></h3>';
+    h += '<div class="psub">完成差事与地标玩法获得现金、声望与经验，升级解锁新任务与小弟上限</div>';
+    h += '<div class="jstats"><span>等级 Lv.' + P.level + '</span><span>经验 ' + P.xp + ' / ' + NC.Jobs.xpNeed(P.level) + '</span><span>声望 ' + P.rep + '</span><span>完成 ' + P.completed + ' / 失败 ' + P.failed + '</span></div>';
+    if (act) {
+      h += '<div class="jitem" style="background:rgba(255,216,74,0.12)"><div><div class="jname">当前任务 · ' + act.def.name + '</div><div class="jmeta">' + (act.text || '') + '</div></div><button id="jobCancel" style="background:#ff8b6b">取消</button></div>';
+    }
+    for (const d of NC.Jobs.list()) {
+      const best = P.best[d.name] ? ' · 最佳 ' + P.best[d.name] + 's' : '';
+      h += '<div class="jitem"><div><div class="jname">' + d.name + '</div><div class="jmeta"><span class="jtag">' + d.cat + '</span>' + d.desc + ' · $' + d.pay + ' · 经验 +' + d.xp + (d.dist ? ' · ' + d.dist + 'm' : '') + (d.done ? ' · 已完成 ' + d.done + ' 次' : '') + best + '</div></div><button data-job="' + d.id + '"' + (!d.unlocked || act ? ' disabled' : '') + '>' + (!d.unlocked ? 'Lv.' + d.lv + ' 解锁' : '接单') + '</button></div>';
+    }
+    h += '<button class="pclose" id="jobClose">关闭</button>';
+    el.innerHTML = h;
+  }
   function renderShop() {
     const s = shopOpen; if (!s) return;
     let items = [];
@@ -1518,7 +1576,12 @@
     $('phoneWanted').textContent = G.wanted > 0 ? '★'.repeat(G.wanted) : '无';
     $('phoneCash').textContent = '$' + player.money.toLocaleString('en-US');
     $('phoneWeapon').textContent = WEAPONS[player.weapon].name + (player.weapon === 'fist' ? '' : ' · ' + player.mag[player.weapon] + '/' + player.ammo[player.weapon]);
-    if ($('phoneHomies')) $('phoneHomies').textContent = G.peds.filter(p => p.homie && !p.dead).length + ' / 4';
+    if ($('phoneHomies')) $('phoneHomies').textContent = G.peds.filter(p => p.homie && !p.dead).length + ' / ' + (NC.Jobs ? NC.Jobs.homieCap() : 4);
+    if (NC.Jobs && $('phoneLevel')) $('phoneLevel').textContent = 'Lv.' + NC.Jobs.level() + ' · ' + NC.Jobs.rep();
+    if (NC.Jobs && $('phoneJob')) {
+      const jh = NC.Jobs.hud(), aj = NC.Jobs.active();
+      $('phoneJob').textContent = jh ? jh.name + ' · ' + jh.text : (aj ? aj.def.name : '自由模式 · 按 J 接单');
+    }
     $('phoneRadio').textContent = G.radio > 0 ? RADIO_NAMES[G.radio] : '关闭';
     if (NC.Story && $('phoneChapter')) {
       const si = NC.Story.info();
@@ -2197,6 +2260,7 @@
           const bonus = Math.max(0, Math.round(m.timer * mult));
           const gain = base + bonus;
           player.money += gain;
+          if (NC.Jobs) NC.Jobs.onLegacyFinish(m.type, gain);
           notify((m.type === 'taxi' ? '乘客已送达' : m.type === 'courier' ? '加急文件送达' : '送达成功') + '！+$' + gain + (bonus > 0 ? ' · 时间奖励 $' + bonus : ''), '#7dffb2');
           NC.audio.cash();
           NC.particles.ring(m.tx, 1.3, m.tz, 0.3, 1, 0.8, 16);
@@ -2477,6 +2541,8 @@
     const pulse = 4 + Math.sin(G.time * 6) * 1.2;
     if (m.stage === 0 && m.cool <= 0) dot(m.x, m.z, '#ffd84a', pulse);
     if (m.stage === 1) dot(m.tx, m.tz, '#45f0d8', pulse);
+    const jh = NC.Jobs && NC.Jobs.hud();
+    if (jh) dot(jh.x, jh.z, '#ffd84a', pulse + 1);
     for (const v of G.vehicles) {
       if (v.dead || v.driver !== 'police') continue;
       const q = w2s(v.x, v.z);
@@ -2600,7 +2666,7 @@
       const nd = G.state === 'play' && !G.panelOpen ? nearestDoor() : null;
       const ns = G.state === 'play' && !G.panelOpen ? nearestShop() : null;
       const homieN = G.peds.filter(p => p.homie && !p.dead).length;
-      const canRecruit = G.state === 'play' && !G.panelOpen && homieN < 4 ? recruitablePeds(18).length : 0;
+      const canRecruit = G.state === 'play' && !G.panelOpen && homieN < (NC.Jobs ? NC.Jobs.homieCap() : 4) ? recruitablePeds(18).length : 0;
       $('modeTag').textContent = canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
       $('speedNum').textContent = Math.round(player.speed * 3.6);
       $('carName').textContent = nd ? '入口 · ' + nd.name : ns ? '商店 · ' + ns.name : '步行';
@@ -2618,8 +2684,13 @@
     if (G.phoneOpen) updatePhone();
     const m = G.mission, mb = $('missionBar');
     const jobName = m.type === 'taxi' ? '出租载客' : m.type === 'courier' ? '加急文件' : '快递配送';
+    const jh = NC.Jobs && NC.Jobs.hud();
     if (insideCell || (NC.Story && NC.Story.active())) mb.classList.add('hidden');
-    else if (m.stage === 1) {
+    else if (jh) {
+      mb.classList.remove('hidden'); mb.classList.add('deliver');
+      $('missionText').textContent = '[' + jh.name + '] ' + jh.text + ' · ' + jh.dist + ' 米' + (jh.timer ? ' · 剩余 ' + Math.ceil(jh.timer) + ' 秒' : '');
+      $('missionFill').style.width = (jh.maxTimer ? NC.clamp(jh.timer / jh.maxTimer * 100, 0, 100) : 100) + '%';
+    } else if (m.stage === 1) {
       mb.classList.remove('hidden'); mb.classList.add('deliver');
       const d = Math.round(Math.hypot(G.focusX() - m.tx, G.focusZ() - m.tz));
       const verb = m.type === 'taxi' ? '送达乘客' : m.type === 'courier' ? '加急送达文件' : '送达包裹';
@@ -2810,7 +2881,7 @@
       if (code === 'KeyE' || code === 'Enter' || code === 'Space' || code === 'KeyF') { if (NC.Story) NC.Story.advance(); }
       return;
     }
-    if (G.panelOpen) { if (code === 'Escape') closeShop(); return; }
+    if (G.panelOpen) { if (code === 'Escape') { if (G.jobBoardOpen) closeJobBoard(); else closeShop(); } return; }
     if (code === 'KeyF') toggleCar();
     else if (code === 'KeyR') { if (player.onFoot) startReload(); }
     else if (code === 'Backspace') { resetGame(); snapCamera(); if (NC.Story) NC.Story.start(); notify('已重新开始', '#9fe8ff'); requestLock(); }
@@ -2822,6 +2893,7 @@
     else if (code === 'Digit5') selectWeapon('rpg');
     else if (code === 'Digit6') selectWeapon('grenade');
     else if (code === 'KeyH') recruitHomie();
+    else if (code === 'KeyJ') openJobBoard();
     else if (code === 'KeyQ') cycleWeapon(-1);
     else if (code === 'KeyE') {
       if (insideCell) insideInteract(insideCell);
@@ -2897,7 +2969,11 @@
     updateBullets(dt);
     updateProjectiles(dt);
     updatePickups(dt);
-    if (!insideCell) updateMission(dt);   // 室内暂停差事计时
+    if (!insideCell) {
+      const aj = NC.Jobs && NC.Jobs.active();
+      if (aj && !aj.legacy) { missionMark.visible = false; deliveryMark.visible = false; NC.Jobs.update(dt); }
+      else updateMission(dt);
+    }
     if (NC.Story) NC.Story.update(dt);
     updateWanted(dt);
     updateHeli(dt);
@@ -2936,7 +3012,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, openJobBoard, closeJobBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);
