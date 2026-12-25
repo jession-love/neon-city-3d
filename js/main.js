@@ -286,6 +286,21 @@
     }
   }
 
+  // 开局赠送的「霓虹摩托」：停在出生点旁边（3.7m 内，开局按 F 就能上车）
+  function giftMotoSpot(sp) {
+    const fx = sp.dx || Math.sin(sp.angle), fz = sp.dz || Math.cos(sp.angle);
+    const rx = -fz, rz = fx;
+    const cands = [[3.2, -1.8], [-3.2, -1.8], [3.2, 2.2], [-3.2, 2.2], [3.4, -5.2], [-3.4, -5.2], [3.4, 5.4], [-3.4, 5.4], [0, -4.2], [0, 4.4]];
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i], x = sp.x + rx * c[0] + fx * c[1], z = sp.z + rz * c[0] + fz * c[1];
+      if (NC.inWater(x, z) || NC.hitAABB(x, z, 1.0)) continue;
+      if (vehicleNear(x, z, 3.0)) continue;
+      if (NC.nearRoutes && NC.nearRoutes(x, z, 0, 1.6).length) continue;
+      return { x: x, z: z, angle: sp.angle };
+    }
+    return { x: sp.x + rx * 3.2, z: sp.z + rz * 3.2, angle: sp.angle };
+  }
+
   // ============================================================ 重置 / 生成
   function resetGame() {
     exitInterior(true);
@@ -310,6 +325,10 @@
     if ($('phone')) $('phone').classList.add('hidden');
     if ($('wheel')) $('wheel').classList.add('hidden');
     const sp = W().spawn || { x: -250, z: 144, angle: -Math.PI / 2 };
+    // 开局赠送：霓虹摩托
+    const mp = giftMotoSpot(sp);
+    const giftMoto = addVehicle(new NC.Vehicle('moto', 0xff5a2d, mp.x, mp.z, mp.angle, { driver: 'none' }));
+    giftMoto.gift = true;
     player.x = sp.x; player.z = sp.z; player.y = NC.groundH(sp.x, sp.z); player.angle = sp.angle;
     player.fireT = 0; player.hitCd = 0; player.regenT = 0; player.jump = false; player.aiming = false;
     player.mesh.visible = true; player.mesh.position.set(player.x, player.y, player.z); player.mesh.rotation.set(0, player.angle, 0);
@@ -662,7 +681,16 @@
         NC.particles.smoke(bx - lx * 0.85 + NC.rand(-0.3, 0.3), 0.3, bz - lz * 0.85 + NC.rand(-0.3, 0.3), 0.8);
       }
     }
-    player.mesh.visible = false;
+    if (c.type === 'moto') {
+      // 摩托：玩家当骑手（坐姿），跟着车身倾斜压弯
+      player.mesh.visible = !G.camClose;
+      const bx = -Math.sin(c.angle) * 0.34, bz = -Math.cos(c.angle) * 0.34;
+      player.mesh.position.set(c.x + bx, 0.16, c.z + bz);
+      player.mesh.rotation.set(0, c.angle, NC.clamp(-c.steer * Math.abs(c.speed) * 0.0045, -0.09, 0.09) * 0.7);
+      if (player.ch) { player.ch.play('sit', { fade: 0.14 }); player.ch.update(dt); }
+    } else {
+      player.mesh.visible = false;
+    }
   }
 
   // ---------------- 瞄准点：相机准星射线与世界求交（枪口子弹向准星命中点收敛） ----------------
@@ -2011,6 +2039,14 @@
       mctx.fillStyle = (Math.floor(G.time * 5) % 2) ? '#ff4455' : '#4488ff';
       mctx.beginPath(); mctx.arc(q[0], q[1], 3, 0, 7); mctx.fill();
     }
+    // 开局赠送的摩托车（步行时在图上标出来）
+    for (const v of G.vehicles) {
+      if (!v.gift || v.dead || v === player.car) continue;
+      const q = w2s(v.x, v.z);
+      if (q[0] < -4 || q[0] > S + 4 || q[1] < -4 || q[1] > S + 4) continue;
+      mctx.fillStyle = '#ff8a3c'; mctx.beginPath(); mctx.arc(q[0], q[1], 3.8, 0, 7); mctx.fill();
+      mctx.strokeStyle = 'rgba(0,0,0,0.75)'; mctx.lineWidth = 1.2; mctx.stroke();
+    }
     for (const pd of G.peds) { if (!pd.dead && pd.isCop) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff8844'; mctx.fillRect(q[0] - 2, q[1] - 2, 4, 4); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.gang) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff2d4d'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
     // 玩家箭头
@@ -2029,8 +2065,15 @@
   }
 
   function districtName(x, z) {
-    if (NC.isIsland && NC.isIsland(x, z)) return z > 2300 ? '橘子洲头 · 青年毛泽东雕像' : (z < 700 ? '橘子洲 · 湘江之心' : '橘子洲 · 橘洲公园');
+    if (NC.isIsland && NC.isIsland(x, z) && x > -2600 && x < -1400) return z > 2300 ? '橘子洲头 · 青年毛泽东雕像' : (z < 700 ? '橘子洲 · 湘江之心' : '橘子洲 · 橘洲公园');
     if (NC.inRiver && NC.inRiver(x, z)) return '湘江';
+    if (x < -7300 || (x < -6400 && z > -1150 && z < 1700)) {
+      if (NC.inWater && NC.inWater(x, z)) return '梅溪湖';
+      if (z > 520) return '桃花岭公园';
+      if (Math.hypot(x + 8250, z + 280) < 95) return '梅溪湖 · 节庆岛';
+      if (z < -560 || x > -7700) return '梅溪湖 · 国际新城';
+      return '梅溪湖 · 环湖公园';
+    }
     if (x < -3750) {
       if (z > 1000 && z < 1750) return '岳麓山 · 岳麓书院';
       if (z >= 1750) return '岳麓山 · 湖南大学';
@@ -2290,6 +2333,7 @@
     $('lockHint').classList.toggle('hidden', I.mouse.locked);
     if (NC.Story) NC.Story.start();
     else notify('欢迎来到长沙 · 五一广场 · 按 F 上车，跟着黄色标记走', '#9fe8ff');
+    notify('开局礼包 · 霓虹摩托已停在旁边（F 上车）', '#ffd166');
   }
 
   // 鼠标 / 转向灵敏度（0.4× ~ 2.5×，- / = 调整并记住）
@@ -2383,6 +2427,13 @@
 
     if (!G.dialogOpen) { if (player.onFoot) updatePlayerFoot(dt); else updatePlayerCar(dt); }
     updateVehicles(dt);
+    // 摩托：updateVehicles 推进车辆后再同步一次骑手，避免高速时骑手落后车身一帧
+    if (player.car && player.car.type === 'moto' && !player.car.dead) {
+      const c = player.car;
+      player.x = c.x; player.z = c.z;
+      player.mesh.position.set(c.x - Math.sin(c.angle) * 0.34, 0.16, c.z - Math.cos(c.angle) * 0.34);
+      player.mesh.rotation.set(0, c.angle, NC.clamp(-c.steer * Math.abs(c.speed) * 0.0045, -0.09, 0.09) * 0.7);
+    }
     updatePeds(dt);
     updateBullets(dt);
     updatePickups(dt);

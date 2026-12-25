@@ -5,8 +5,9 @@
   const PI = Math.PI;
   const CS = NC.CS;
   const C = window.NC_CITY;
-  NC.BOUNDS = { x0: -4480, x1: 4480, z0: -3945, z1: 3945 };
-  NC.WORLD_LIMIT = 4480;
+  // 西侧扩到梅溪湖（js/meixihu.js 追加的数据，x 最远约 -10260）
+  NC.BOUNDS = { x0: -10260, x1: 4480, z0: -3945, z1: 3945 };
+  NC.WORLD_LIMIT = 10260;
 
   // 道路等级：宽度(m) 与颜色（cls 0 高速,1 trunk,2 primary,3 secondary,4 tertiary,5 residential,6 service,7 pedestrian,8 footway,9 link）
   const ROAD = [
@@ -830,6 +831,7 @@
       }
       if (!wet && NC.inRiver(x, z)) wet = true;
       if (!wet) return false;
+      if (isIsland(x, z)) return false;   // 湖中岛（如梅溪湖节庆岛）为陆地，可步行
       for (let i = 0; i < bridgeSegs.length; i++) {
         const s = bridgeSegs[i];
         if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
@@ -841,14 +843,14 @@
     NC.groundH = function () { return 0.03; };
 
     // ---------------------------------------------------------- 地面 / 水面 / 岛屿 / 绿地
-    const gGeo = new THREE.PlaneGeometry(9800, 8800, 1, 1);
+    const gGeo = new THREE.PlaneGeometry(15400, 8800, 1, 1);
     {
       const uv = gGeo.attributes.uv, pos = gGeo.attributes.position, gs = 1 / 4.5;   // 每 4.5m 一周期（1.1m 大石板）
       for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) * gs, pos.getY(i) * gs);
     }
     const groundM = new THREE.Mesh(gGeo, MAT.ground);
     // 底面下沉到 -0.6：与广场/草地/水面拉开深度差，避免远距离深度精度不足导致共面条纹（z-fighting）
-    groundM.rotation.x = -PI / 2; groundM.position.set(0, -0.6, 0); groundM.receiveShadow = true; scene.add(groundM);
+    groundM.rotation.x = -PI / 2; groundM.position.set(-2750, -0.6, 0); groundM.receiveShadow = true; scene.add(groundM);
 
     const waterMat = new THREE.MeshStandardMaterial({ color: 0x123f5e, roughness: 0.22, metalness: 0.35 });
     const fgWater = new FlatGeo();
@@ -1175,7 +1177,7 @@
     scene.add(fgMark.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.03, envMapIntensity: 0.3 }), false));
 
     // ---------------------------------------------------------- 建筑（分块合并，控制 draw call）
-    const CH = 1000, GX0 = -4520, GZ0 = -3985, GNX = 10, GNZ = 9;
+    const CH = 1000, GX0 = -10500, GZ0 = -3985, GNX = 16, GNZ = 9;
     const chunks = [];
     for (let i = 0; i < GNX * GNZ; i++) chunks.push({ x0: GX0 + (i % GNX) * CH, z0: GZ0 + Math.floor(i / GNX) * CH, meshes: [], cast: false });
     const buckets = new Map();
@@ -1746,9 +1748,9 @@
 
   // ============================================================ 小地图底图（预渲染）
   function buildMinimapBase() {
-    const pad = 420, W0 = 4520, Z0 = 3985;
-    const wx0 = -W0 - pad, wz0 = -Z0 - pad, ww = 2 * (W0 + pad), wh = 2 * (Z0 + pad);
-    const BW = 1600, sc = BW / ww, BH = Math.ceil(wh * sc);
+    // 覆盖范围：西到梅溪湖（x -10560）东到原边界（4940），南北 ±4405
+    const wx0 = -10560, wz0 = -4405, ww = 15500, wh = 8810;
+    const BW = 2400, sc = BW / ww, BH = Math.ceil(wh * sc);
     const c = document.createElement('canvas'); c.width = BW; c.height = BH;
     const g = c.getContext('2d');
     const tx = function (x) { return (x - wx0) * sc; }, tz = function (z) { return (z - wz0) * sc; };

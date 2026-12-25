@@ -477,6 +477,9 @@
       name: '警车', l: 4.8, w: 1.88, wr: 0.35, vmax: 56, acc: 34, grip: 8.8, hp: 140, axF: 1.42, axR: -1.4, police: true,
       body: { bot: 0.24, belt: 0.94, roof: 1.45, zRr: -0.94, zRf: 0.12, zGr: -1.68, zGf: 1.06, trunkZ: -2.28, trunkY: 0.98, hoodZ: 2.14, hoodY: 0.93, noseZ: 2.4, noseY: 0.82 },
     },
+    moto: {
+      name: '霓虹摩托', l: 2.25, w: 0.82, wr: 0.31, vmax: 60, acc: 34, grip: 8.4, hp: 110, axF: 0.74, axR: -0.72, moto: true, body: null,
+    },
   };
 
   function pw(pts, z) {
@@ -712,7 +715,93 @@
     taxiTexCache = t; return t;
   }
 
+  // 摩托车（开局赠送的「霓虹摩托」）：车架 / 油箱 / 座垫 / 双排气 / 前叉 / 圆灯
+  function makeMoto(color) {
+    const S = NC.CAR_SPECS.moto;
+    const g = new THREE.Group();
+    const paintCol = color === undefined ? 0xff5a2d : color;
+    const paint = new THREE.MeshPhysicalMaterial({ color: paintCol, roughness: 0.26, metalness: 0.5, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.6 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.72, metalness: 0.35 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x0d0e11, roughness: 0.95, metalness: 0.0 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd6dae2, roughness: 0.12, metalness: 0.96, envMapIntensity: 1.9 });
+    const alloy = new THREE.MeshStandardMaterial({ color: 0x8f97a3, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.1 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3d424a, roughness: 0.5, metalness: 0.8 });
+    const engineM = new THREE.MeshStandardMaterial({ color: 0x2a2e35, roughness: 0.55, metalness: 0.7 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0xfff2d0, emissiveIntensity: 2.8, roughness: 0.18, metalness: 0.3 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x5c0c14, emissive: 0xff1a28, emissiveIntensity: 1.8, roughness: 0.3 });
+
+    const paintParts = [], darkParts = [], chromeParts = [], headParts = [], tailParts = [], engineParts = [];
+    const P = (arr, geo, x, y, z, rx, ry, rz, sx, sy, sz) => arr.push(placed(geo, x, y, z, rx, ry, rz, sx, sy, sz));
+    const tube = (arr, r, len, x, y0, z0, y1, z1) => arr.push(placedBetween(new THREE.CylinderGeometry(r, r, len, 8), x, y0, z0, y1, z1));
+
+    // 发动机 / 车架
+    P(engineParts, new THREE.BoxGeometry(0.34, 0.36, 0.46), 0, 0.47, 0.0);
+    P(engineParts, new THREE.BoxGeometry(0.26, 0.22, 0.3), 0, 0.62, 0.08);
+    P(engineParts, new THREE.CylinderGeometry(0.1, 0.1, 0.32, 10), 0, 0.52, 0.26, 0, 0, Math.PI / 2);
+    tube(darkParts, 0.04, 0.62, 0, 0.56, 0.02, 0.94, 0.46);
+    for (const sx of [-1, 1]) {
+      // 后摇臂 / 后减震 / 脚踏
+      P(darkParts, new THREE.BoxGeometry(0.05, 0.08, 0.66), sx * 0.1, 0.36, -0.4);
+      P(chromeParts, new THREE.CylinderGeometry(0.022, 0.022, 0.36, 6), sx * 0.12, 0.53, -0.52, 0.42, 0, 0);
+      // 前叉（上段镀铬 + 下段深色）
+      tube(chromeParts, 0.036, 0.70, sx * 0.095, 0.31, 0.74, 0.96, 0.52);
+      tube(darkParts, 0.05, 0.33, sx * 0.095, 0.31, 0.74, 0.6, 0.645);
+      // 排气管 + 消音器
+      P(chromeParts, new THREE.CylinderGeometry(0.032, 0.032, 0.86, 8), sx * 0.16, 0.33, -0.3, Math.PI / 2 * 0.94, 0, 0);
+      P(chromeParts, new THREE.CylinderGeometry(0.064, 0.05, 0.52, 10), sx * 0.19, 0.43, -0.72, Math.PI / 2 * 0.96, 0, 0);
+      // 车把 / 握把 / 后视镜
+      P(darkParts, new THREE.CylinderGeometry(0.032, 0.032, 0.14, 8), sx * 0.33, 1.05, 0.46, 0, 0, Math.PI / 2);
+      P(chromeParts, new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), sx * 0.33, 1.14, 0.46, 0, 0, sx * -0.5);
+      P(darkParts, new THREE.BoxGeometry(0.14, 0.08, 0.026), sx * 0.39, 1.24, 0.46);
+    }
+    // 油箱 / 座垫 / 尾部
+    P(paintParts, new THREE.SphereGeometry(1, 18, 12), 0, 0.86, 0.2, 0, 0, 0, 0.21, 0.155, 0.38);
+    P(darkParts, new THREE.BoxGeometry(0.3, 0.1, 0.56), 0, 0.82, -0.32, -0.05, 0, 0);
+    P(paintParts, new THREE.BoxGeometry(0.26, 0.15, 0.36), 0, 0.82, -0.72, -0.16, 0, 0);
+    P(paintParts, new THREE.BoxGeometry(0.2, 0.1, 0.2), 0, 0.74, -0.94, -0.32, 0, 0);
+    // 上下联板 / 车把横管
+    P(darkParts, new THREE.BoxGeometry(0.25, 0.05, 0.1), 0, 0.98, 0.51);
+    P(chromeParts, new THREE.CylinderGeometry(0.022, 0.022, 0.74, 8), 0, 1.05, 0.46, 0, 0, Math.PI / 2);
+    // 圆灯 + 小风挡
+    P(darkParts, new THREE.CylinderGeometry(0.108, 0.096, 0.16, 16), 0, 0.94, 0.6, Math.PI / 2, 0, 0);
+    P(headParts, new THREE.CylinderGeometry(0.09, 0.09, 0.02, 16), 0, 0.94, 0.685, Math.PI / 2, 0, 0);
+    P(darkParts, new THREE.BoxGeometry(0.26, 0.17, 0.02), 0, 1.05, 0.56, -0.38, 0, 0);
+    // 前后挡泥板
+    P(paintParts, new THREE.BoxGeometry(0.16, 0.045, 0.54), 0, 0.64, 0.76, 0.1, 0, 0);
+    P(paintParts, new THREE.BoxGeometry(0.18, 0.04, 0.48), 0, 0.66, -0.86, -0.35, 0, 0);
+    // 尾灯 / 牌照
+    P(tailParts, new THREE.BoxGeometry(0.14, 0.055, 0.04), 0, 0.76, -1.02, -0.22, 0, 0);
+    P(darkParts, new THREE.BoxGeometry(0.22, 0.13, 0.025), 0, 0.58, -1.0, -0.28, 0, 0);
+    const plateMat = new THREE.MeshStandardMaterial({ map: plateTex(), roughness: 0.42, metalness: 0.2 });
+    const pr = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), plateMat); pr.position.set(0, 0.58, -1.015); pr.rotation.set(0.28, Math.PI, 0); g.add(pr);
+
+    // 合并网格
+    const mkMesh = (parts, material, shadow) => {
+      if (!parts.length) return null;
+      const mesh = new THREE.Mesh(mergeParts(parts), material);
+      mesh.castShadow = shadow !== false; mesh.receiveShadow = true; g.add(mesh); return mesh;
+    };
+    mkMesh(paintParts, paint); mkMesh(darkParts, dark); mkMesh(chromeParts, chrome); mkMesh(engineParts, engineM);
+    mkMesh(headParts, headMat, false); mkMesh(tailParts, tailMat, false);
+
+    // 车轮（细胎 + 五辐轮毂）
+    function makeWheel(z, w) {
+      const r = S.wr, wg = new THREE.Group(); wg.position.set(0, r, z);
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.008, r - 0.008, w, 24), rubber); tire.rotation.z = Math.PI / 2; tire.castShadow = true; wg.add(tire);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w + 0.014, 18), alloy); rim.rotation.z = Math.PI / 2; wg.add(rim);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w + 0.07, 10), steel); hub.rotation.z = Math.PI / 2; wg.add(hub);
+      for (let i = 0; i < 5; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(w + 0.022, r * 1.16, 0.045), alloy); sp.rotation.x = i * Math.PI / 5; wg.add(sp); }
+      g.add(wg); return wg;
+    }
+    const rearW = makeWheel(S.axR, 0.15), frontW = makeWheel(S.axF, 0.12);
+
+    const blob = NC.makeBlob(0.95, 2.0, 0.55); blob.position.set(0, 0.05, 0); g.add(blob);
+    g.userData = { spec: S, wheels: [rearW, frontW], fronts: [frontW], tailMats: [tailMat], headMat: headMat, paint: paint, lightBar: null, type: 'moto', blob: blob };
+    return g;
+  }
+
   NC.makeCar = function (type, color) {
+    if (type === 'moto') return makeMoto(color);
     const S = NC.CAR_SPECS[type] || NC.CAR_SPECS.sedan;
     const b = S.body, hz = S.l / 2, W = S.w;
     const g = new THREE.Group();
