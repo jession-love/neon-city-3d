@@ -166,5 +166,5 @@
     Q.sat = v;
     if (gradePass) gradePass.uniforms.uSat.value = v;
   }
-  NC.PostFX = { enabled: false, Q: Q, init: init, render: render, setSize: setSize, setQuality: setQuality, setExposure: setExposure, setSat: setSat };
+  NC.PostFX = { enabled: false, Q: Q, init: init, render: render, setSize: setSize, setQuality: setQuality, setExposure: setExposure, setSat: setSat, get bloomPass() { return bloomPass; } };
 })(window.NC = window.NC || {});

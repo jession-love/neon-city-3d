@@ -8,6 +8,10 @@
       opts = opts || {};
       this.type = type;
       this.mesh = NC.makeCar(type, color);
+      if (type === 'sport' && opts && opts.ferrari && NC.Assets3D && NC.Assets3D.makeFerrari) {
+        const fm = NC.Assets3D.makeFerrari(color);
+        if (fm) this.mesh = fm;
+      }
       this.spec = this.mesh.userData.spec;
       this.x = x; this.z = z; this.angle = angle;
       this.vx = 0; this.vz = 0; this.speed = 0;

@@ -373,6 +373,10 @@
 
   // ---------------- 武器（枪管沿手部局部 -Y，即前臂方向） ----------------
   NC.buildGun = function (kind) {
+    if (NC.Assets3D && NC.Assets3D.buildGun3D) {
+      const g3 = NC.Assets3D.buildGun3D(kind);
+      if (g3) return g3;
+    }
     const g = new THREE.Group();
     const metal = mat('#262a33', { roughness: 0.32, metalness: 0.85 });
     const metalD = mat('#14161b', { roughness: 0.5, metalness: 0.5 });
@@ -501,6 +505,15 @@
     },
     apc: {
       name: '装甲运兵车', l: 6.3, w: 2.65, wr: 0.52, vmax: 32, acc: 17, grip: 8.2, hp: 420, axF: 1.9, axR: -1.9, apc: true, body: null,
+    },
+    pickup: {
+      name: '皮卡货车', l: 5.2, w: 1.96, wr: 0.39, vmax: 43, acc: 22, grip: 7.6, hp: 145, axF: 1.6, axR: -1.6, body: null,
+    },
+    bus: {
+      name: '城市公交', l: 10.4, w: 2.5, wr: 0.48, vmax: 26, acc: 11, grip: 6.2, hp: 230, axF: 3.1, axR: -3.1, body: null,
+    },
+    ambulance: {
+      name: '急救车', l: 5.5, w: 2.12, wr: 0.41, vmax: 40, acc: 20, grip: 7.4, hp: 160, axF: 1.75, axR: -1.75, body: null,
     },
   };
 
@@ -943,6 +956,10 @@
   }
 
   NC.makeCar = function (type, color) {
+    if (NC.Assets3D && NC.Assets3D.isReady && NC.Assets3D.isReady()) {
+      const g3 = NC.Assets3D.makeCar3D(type, color, false);
+      if (g3) return g3;
+    }
     if (type === 'moto') return makeMoto(color);
     if (type === 'tank') return makeTank(color);
     if (type === 'apc') return makeApc(color);

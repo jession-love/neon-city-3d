@@ -22,7 +22,18 @@
     { w: 2.6, col: [0.28, 0.27, 0.24], y: 0.045 },
     { w: 6, col: [0.19, 0.195, 0.21], y: 0.062 },
   ];
-  const SIGN_COLS = ['#ff3b8a', '#ffb020', '#3be0ff', '#39ff9a', '#ff6a3c', '#ffe066', '#c48cff', '#ff8a5c'];
+  // 收敛后的真实街面店招色板：暖白/米黄灯箱、酒红/墨绿/茶色字牌为主，少量低饱和霓虹点缀，告别大片黑底荧光粉蓝
+  // day / night 为相对 litI 的自发光倍率（Env.reg 内部会乘以 base=litI）
+  const SIGN_STYLES = [
+    { bg: '#efe8da', fg: '#2b2622', lit: true, litI: 0.3, day: 1.0, night: 2.7 },
+    { bg: '#f4e7cb', fg: '#a82c1e', lit: true, litI: 0.3, day: 1.0, night: 2.5 },
+    { bg: '#174d52', fg: '#f6e6b8', glow: '#f6e6b8', softGlow: true, lit: true, litI: 0.26, day: 0.85, night: 2.5 },
+    { bg: '#8a231b', fg: '#fff1d6', lit: true, litI: 0.3, day: 1.0, night: 2.5 },
+    { bg: '#2b241d', fg: '#f4d08a', glow: '#f4d08a', softGlow: true, lit: true, litI: 0.26, day: 0.85, night: 2.2 },
+    { bg: '#d99a35', fg: '#261c14', lit: true, litI: 0.28, day: 0.95, night: 2.4 },
+    { bg: '#216647', fg: '#f2fbf0', lit: true, litI: 0.3, day: 1.0, night: 2.4 },
+    { bg: '#1b1622', fg: '#ff7a9e', glow: '#ff7a9e', softGlow: true, lit: true, litI: 0.28, day: 0.9, night: 2.1 },
+  ];
 
   // ============================================================ 基础工具
   function hashf(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
@@ -348,17 +359,17 @@
   function granitePaverTex() {
     const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d'); const r = NC.mulberry32(88231);
-    g.fillStyle = '#7d7f82'; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#66686c'; g.fillRect(0, 0, S, S);
     const N = 4, cell = S / N;
     for (let iy = 0; iy < N; iy++) for (let ix = 0; ix < N; ix++) {
-      const v = 0.95 + r() * 0.09, x0 = ix * cell, y0 = iy * cell;
-      const base = Math.round(172 * v);
-      g.fillStyle = 'rgb(' + base + ',' + (base - 1) + ',' + (base - 3) + ')';
+      const v = 0.94 + r() * 0.11, x0 = ix * cell, y0 = iy * cell;
+      const base = Math.round(126 * v);
+      g.fillStyle = 'rgb(' + base + ',' + (base + 1) + ',' + (base + 3) + ')';
       g.fillRect(x0 + 2, y0 + 2, cell - 4, cell - 4);
       // 细颗粒麻点（大量 1~2px 点，近似真花岗岩晶体）
       for (let k = 0; k < 2400; k++) {
         const px = x0 + 2 + r() * (cell - 4), py = y0 + 2 + r() * (cell - 4), p = r();
-        g.fillStyle = p < 0.42 ? 'rgba(70,70,72,0.32)' : (p < 0.75 ? 'rgba(235,234,230,0.34)' : 'rgba(125,120,112,0.25)');
+        g.fillStyle = p < 0.45 ? 'rgba(48,50,54,0.34)' : (p < 0.78 ? 'rgba(205,206,204,0.22)' : 'rgba(96,92,86,0.24)');
         g.fillRect(px, py, 1.4, 1.4);
       }
       // 倒角细边
@@ -436,7 +447,7 @@
       g.fillStyle = lg; g.fillRect(cx - 60, 0, 120, S);
     }
     for (let i = 0; i < 5200; i++) { const v = 140 + Math.floor(r() * 28); g.fillStyle = 'rgba(' + v + ',' + v + ',' + (v + 2) + ',' + (0.08 + r() * 0.10).toFixed(2) + ')'; g.fillRect(r() * S, r() * S, 1 + r() * 2, 1 + r() * 2); }
-    g.strokeStyle = 'rgba(50,50,54,0.26)'; g.lineWidth = 1.2;
+    g.strokeStyle = 'rgba(50,50,54,0.13)'; g.lineWidth = 1;
     for (let i = 0; i < 4; i++) { let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += (r() - 0.5) * 30; y += (r() - 0.5) * 30; g.lineTo(x, y); } g.stroke(); }
     for (let i = 0; i < 2; i++) {
       const x = 70 + r() * (S - 140), y = 70 + r() * (S - 140), rad = 15 + r() * 8;
@@ -835,10 +846,34 @@
     // 底面下沉到 -0.6：与广场/草地/水面拉开深度差，避免远距离深度精度不足导致共面条纹（z-fighting）
     groundM.rotation.x = -PI / 2; groundM.position.set(-2750, -0.02, 0); groundM.receiveShadow = true; scene.add(groundM);
 
-    const waterMat = new THREE.MeshStandardMaterial({ color: 0x123f5e, roughness: 0.22, metalness: 0.35 });
-    const fgWater = new FlatGeo();
+    // 程序化江面波纹法线贴图（世界坐标 UV 平铺，多组斜交波纹叠加，消除平面镜子式灰白天空反光）
+    const wNormTex = (function () {
+      const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+      const ctx = c.getContext('2d'), img = ctx.createImageData(S, S), d = img.data;
+      const h = new Float32Array(S * S);
+      // 整数周期频率保证贴图四方连续无缝，消除水面平铺网格缝
+      const waves = [[2, 1, 2, 1], [-1, 3, 3, 0.62], [3, -1, 5, 0.35], [-4, -3, 7, 0.18]];
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        let v = 0;
+        for (const w of waves) v += Math.sin((x * w[0] + y * w[1]) * Math.PI * 2 / S + w[2]) * w[3];
+        h[y * S + x] = v;
+      }
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const dx = (h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S]) * 0.55;
+        const dy = (h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x]) * 0.55;
+        let nx = -dx, ny = -dy, nz = 1, l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+        const i = (y * S + x) * 4; d[i] = (nx * 0.5 + 0.5) * 255; d[i + 1] = (ny * 0.5 + 0.5) * 255; d[i + 2] = (nz * 0.5 + 0.5) * 255; d[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+      return t;
+    })();
+    NC._waterNormal = wNormTex;
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x0d2628, roughness: 0.26, metalness: 0.05, normalMap: wNormTex, normalScale: new THREE.Vector2(0.4, 0.4), envMapIntensity: 0.5 });
+    const fgWater = new FlatGeo(); fgWater.uvOn = true; fgWater.uvScale = 0.045;
     addPolyFlat(fgWater, river, 1, 0.012, 1, 1, 1);
-    for (let i = 0; i < lakes.length; i++) addPolyFlat(fgWater, lakes[i], 1, 0.012, 1, 1, 1);
+    // 湖泊与河道存在重叠多边形时，湖泊略低 4mm 绘制，消除共面 z-fighting 条带
+    for (let i = 0; i < lakes.length; i++) addPolyFlat(fgWater, lakes[i], 1, 0.008, 1, 1, 1);
     const waterMesh = fgWater.mesh(waterMat, true); scene.add(waterMesh);
 
     const fgIsland = new FlatGeo();
@@ -871,8 +906,8 @@
     // 铁路
     const fgRail = new FlatGeo();
     for (let i = 0; i < C.l.length; i++) {
-      const r = C.l[i];
-      for (let k = 2; k < r.length - 2; k += 2) {
+      const r = C.l[i];   // C.l 格式为 [type, x0, z0, x1, z1...]（单头字段，坐标从索引 1 开始，区别于道路的 2 个头字段）
+      for (let k = 1; k + 3 < r.length; k += 2) {
         const ax = r[k], az = r[k + 1], bx = r[k + 2], bz = r[k + 3];
         const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = -dz / L * 1.3, nz = dx / L * 1.3;
         const y = 0.042;
@@ -1321,8 +1356,9 @@
     };
     for (let i = 0; i < C.s.length; i++) {
       const s = C.s[i];
-      const col = SIGN_COLS[s[7] % SIGN_COLS.length];
-      const mesh = CS.sign(scene, C.n[s[6]], s[4], s[5], s[0], s[1], s[2], s[3], { bg: '#100c14', fg: col, glow: col, font: 0.62 });
+      const st = SIGN_STYLES[(s[7] + (s[7] % 3 === 0 ? 5 : 0)) % SIGN_STYLES.length];
+      const mesh = CS.sign(scene, C.n[s[6]], s[4], s[5], s[0], s[1], s[2], s[3], { bg: st.bg, fg: st.fg, glow: st.glow, softGlow: true, lit: true, litI: st.litI, font: 0.6 });
+      if (NC.Env && NC.Env.reg && mesh.material && mesh.material.emissive) NC.Env.reg(mesh.material, st.day, st.night);
       W.signs.push(mesh);
     }
 
@@ -1475,21 +1511,25 @@
       }
       im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.castShadow = false; scene.add(im); return im;
     }
-    const broad = W.trees.filter(function (t) { return !t.palm; }), palms = W.trees.filter(function (t) { return t.palm; });
-    const item = function (t) { return { x: t.x, z: t.z, y: t.y !== undefined ? t.y : 0.05, sx: t.s, sy: t.s, sz: t.s, ry: (t.x * 13.7) % 6.28 }; };
-    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.8, 6); trunkGeo.translate(0, 2.4, 0);
-    const leafGeo = new THREE.IcosahedronGeometry(2.2, 0); leafGeo.scale(1, 0.62, 1); leafGeo.translate(0, 5.6, 0);
-    const leafGeo2 = new THREE.IcosahedronGeometry(1.5, 0); leafGeo2.scale(1, 0.7, 1); leafGeo2.translate(0.6, 6.8, -0.3);
-    if (broad.length) {
-      inst(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x5e4330 }), broad.map(item));
-      inst(leafGeo, new THREE.MeshLambertMaterial({ color: 0x2f7d52, flatShading: true }), broad.map(item));
-      inst(leafGeo2, new THREE.MeshLambertMaterial({ color: 0x3a9460, flatShading: true }), broad.map(item));
-    }
-    if (palms.length) {
-      const pTrunk = new THREE.CylinderGeometry(0.14, 0.3, 6.8, 6); pTrunk.translate(0, 3.4, 0);
-      const pCrown = CS.palmCrownGeo(); pCrown.translate(0, 6.6, 0);
-      inst(pTrunk, new THREE.MeshLambertMaterial({ color: 0x8a7350 }), palms.map(item));
-      inst(pCrown, new THREE.MeshLambertMaterial({ color: 0x3f9450, flatShading: true }), palms.map(item));
+    if (NC.CityLife) {
+      NC.CityLife.buildTrees(scene, W);
+    } else {
+      const broad = W.trees.filter(function (t) { return !t.palm; }), palms = W.trees.filter(function (t) { return t.palm; });
+      const item = function (t) { return { x: t.x, z: t.z, y: t.y !== undefined ? t.y : 0.05, sx: t.s, sy: t.s, sz: t.s, ry: (t.x * 13.7) % 6.28 }; };
+      const trunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.8, 6); trunkGeo.translate(0, 2.4, 0);
+      const leafGeo = new THREE.IcosahedronGeometry(2.2, 0); leafGeo.scale(1, 0.62, 1); leafGeo.translate(0, 5.6, 0);
+      const leafGeo2 = new THREE.IcosahedronGeometry(1.5, 0); leafGeo2.scale(1, 0.7, 1); leafGeo2.translate(0.6, 6.8, -0.3);
+      if (broad.length) {
+        inst(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x5e4330 }), broad.map(item));
+        inst(leafGeo, new THREE.MeshLambertMaterial({ color: 0x2f7d52, flatShading: true }), broad.map(item));
+        inst(leafGeo2, new THREE.MeshLambertMaterial({ color: 0x3a9460, flatShading: true }), broad.map(item));
+      }
+      if (palms.length) {
+        const pTrunk = new THREE.CylinderGeometry(0.14, 0.3, 6.8, 6); pTrunk.translate(0, 3.4, 0);
+        const pCrown = CS.palmCrownGeo(); pCrown.translate(0, 6.6, 0);
+        inst(pTrunk, new THREE.MeshLambertMaterial({ color: 0x8a7350 }), palms.map(item));
+        inst(pCrown, new THREE.MeshLambertMaterial({ color: 0x3f9450, flatShading: true }), palms.map(item));
+      }
     }
     if (W.lamps.length) {
       const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 6.6, 6); poleGeo.translate(0, 3.3, 0);

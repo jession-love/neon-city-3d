@@ -86,10 +86,11 @@
           uTime: { value: 0 },
           uNight: { value: 0.8 },
           uCloud: { value: 0 },
+          uWarm: { value: 0.6 },
         },
         vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: [
-          'varying vec3 vDir; uniform vec3 cTop; uniform vec3 cMid; uniform vec3 cHor; uniform vec3 sunDir; uniform float uTime; uniform float uNight; uniform float uCloud;',
+          'varying vec3 vDir; uniform vec3 cTop; uniform vec3 cMid; uniform vec3 cHor; uniform vec3 sunDir; uniform float uTime; uniform float uNight; uniform float uCloud; uniform float uWarm;',
           'float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
           'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }',
           'float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * vnoise(p); p = p * 2.04 + vec2(17.3, 9.1); a *= 0.5; } return v; }',
@@ -100,18 +101,18 @@
           '  col = mix(col, cTop, smoothstep(0.10, 0.62, h));',
           '  float dayK = 1.0 - smoothstep(0.55, 0.92, uNight);',
           '  float s = max(dot(d, normalize(sunDir)), 0.0);',
-          '  col += vec3(1.0, 0.74, 0.42) * pow(s, 420.0) * 4.5 * dayK;',
-          '  col += vec3(1.0, 0.5, 0.28) * pow(s, 14.0) * 0.42 * dayK;',
+          '  col += vec3(1.0, 0.74, 0.42) * pow(max(s, 0.0001), 420.0) * 4.5 * dayK;',
+          '  col += vec3(1.0, 0.5, 0.28) * pow(max(s, 0.0001), 14.0) * 0.42 * dayK;',
           '  if (uNight > 0.02 && d.y > 0.02) {',
           '    vec2 sp = d.xz / (d.y + 0.42) * 46.0;',
           '    vec2 cell = floor(sp); vec2 f = fract(sp) - 0.5;',
           '    float rnd = h21(cell);',
           '    vec2 jit = (vec2(h21(cell + 7.1), h21(cell + 3.3)) - 0.5) * 0.5;',
-          '    float star = step(0.968, rnd) * smoothstep(0.34, 0.04, length(f + jit));',
+          '    float star = step(0.968, rnd) * (1.0 - smoothstep(0.04, 0.34, length(f + jit)));',
           '    float tw = 0.62 + 0.38 * sin(uTime * 1.7 + rnd * 60.0);',
           '    col += vec3(0.85, 0.92, 1.0) * star * tw * uNight * (1.0 - uCloud * 0.9) * 1.5;',
           '    float m = max(dot(d, normalize(vec3(0.42, 0.46, 0.62))), 0.0);',
-          '    col += vec3(0.82, 0.88, 1.0) * (pow(m, 900.0) * 2.4 + pow(m, 40.0) * 0.07) * uNight * (1.0 - uCloud * 0.85);',
+          '    col += vec3(0.82, 0.88, 1.0) * (pow(max(m, 0.0001), 900.0) * 2.4 + pow(max(m, 0.0001), 40.0) * 0.07) * uNight * (1.0 - uCloud * 0.85);',
           '  }',
           '  if (d.y > 0.005) {',
           '    vec2 uv = d.xz / (d.y + 0.16) * 0.42;',
@@ -119,8 +120,10 @@
           '    float c2 = fbm(uv * 2.6 + vec2(uTime * 0.009 + 5.0, 3.0));',
           '    float cl = smoothstep(0.40 - uCloud * 0.22, 0.63 - uCloud * 0.2, c1 * 0.75 + c2 * 0.25);',
           '    float fadeH = smoothstep(0.0, 0.10, d.y) * (1.0 - smoothstep(0.62, 0.98, d.y) * 0.55);',
-          '    vec3 lit = mix(vec3(0.34, 0.24, 0.40), vec3(1.25, 0.72, 0.46), pow(s, 1.6)) * dayK + vec3(0.16, 0.2, 0.34) * uNight;',
-          '    vec3 shade = mix(vec3(0.20, 0.16, 0.30), vec3(0.06, 0.08, 0.14), uNight);',
+          '    vec3 dayLit = mix(vec3(0.98, 1.0, 1.03), vec3(1.18, 0.86, 0.62), uWarm);',
+          '    vec3 lit = mix(dayLit * (0.85 + 0.35 * pow(max(s, 0.0001), 3.0)), vec3(1.18, 0.72, 0.46), uWarm * 0.35) * dayK + vec3(0.16, 0.2, 0.34) * uNight;',
+          '    vec3 dayShade = mix(vec3(0.50, 0.55, 0.64), vec3(0.34, 0.26, 0.36), uWarm);',
+          '    vec3 shade = mix(dayShade, vec3(0.06, 0.08, 0.14), uNight);',
           '    vec3 ccol = mix(shade, lit, smoothstep(0.45, 0.85, c1));',
           '    col = mix(col, ccol, cl * fadeH * (0.86 + 0.1 * uCloud));',
           '  }',
@@ -128,7 +131,7 @@
           '  vec3 grayHor = mix(vec3(0.84, 0.86, 0.88), vec3(0.11, 0.13, 0.19), uNight);',
           '  vec3 ovc = mix(grayHor, grayTop, smoothstep(0.0, 0.55, h));',
           '  col = mix(col, ovc, uCloud * 0.82);',
-          '  col = mix(col, vec3(0.55, 0.42, 0.5) * (1.0 - uNight * 0.75), smoothstep(0.0, -0.25, h) * 0.6);',
+          '  col = mix(col, vec3(0.55, 0.42, 0.5) * (1.0 - uNight * 0.75), (1.0 - smoothstep(-0.25, 0.0, h)) * 0.6);',
           '  gl_FragColor = vec4(col, 1.0);',
           '  #include <tonemapping_fragment>',
           '  #include <encodings_fragment>',
@@ -156,6 +159,53 @@
       scene.environment = rt.texture;
       pmrem.dispose();
     } catch (e) {}
+    // 建模四期：CC0 实拍城市 HDRI（Poly Haven Shanghai Riverside）生成 PMREM 环境反射，用于玻璃幕墙/车漆/水面
+    if (window.NC_HDRI_ENV && THREE.RGBELoader) {
+      try {
+        const bin = atob(window.NC_HDRI_ENV), u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([u8], { type: 'application/octet-stream' }));
+        new THREE.RGBELoader().setDataType(THREE.FloatType).load(url, function (tex) {
+          URL.revokeObjectURL(url);
+          try {
+            // 清洗超亮像素（>600 或 Inf/NaN）防止 HalfFloat 溢出产生 Inf/NaN，进而通过泛光模糊扩散成黑色斑块
+            const td = tex.image && tex.image.data;
+            if (td) {
+              for (let i = 0; i < td.length; i += 4) {
+                for (let c = 0; c < 3; c++) { const v = td[i + c]; td[i + c] = !isFinite(v) ? 0.5 : (v > 600 ? 600 : (v < 0 ? 0 : v)); }
+              }
+              tex.needsUpdate = true;
+            }
+            // 把 HDRI 地平线以下的拍摄者脚下地面（水泥步道砖）替换为深灰地面色，防止水面/低粗糙车漆反射出广场砖
+            const w = tex.image && tex.image.width, hgt = tex.image && tex.image.height, arr = tex.image && tex.image.data;
+            if (arr && w && hgt && arr.length >= w * hgt * 4) {
+              const meanLum = function (y0, y1) { let s = 0, n = 0; for (let y = Math.floor(y0); y < Math.floor(y1); y++) for (let x = 0; x < w; x += 4) { const i = (y * w + x) * 4; s += arr[i] * 0.2126 + arr[i + 1] * 0.7152 + arr[i + 2] * 0.0722; n++; } return s / Math.max(1, n); };
+              const topL = meanLum(0, hgt * 0.12), botL = meanLum(hgt * 0.88, hgt);
+              // arr 行方向：标准 RGBELoader 文件顺序首行为天空；若首行亮度反而低于末行则反向处理
+              const groundAtEnd = botL <= topL; // true: 底部行在最后索引；false: 底部行在索引 0
+              const yr0 = groundAtEnd ? Math.floor(hgt * 0.52) : 0, yr1 = groundAtEnd ? hgt : Math.ceil(hgt * 0.48);
+              for (let y = yr0; y < yr1; y++) {
+                const frac = groundAtEnd ? (y / hgt - 0.52) / 0.20 : (0.48 - y / hgt) / 0.20;
+                const k = Math.max(0, Math.min(1, frac)); const sk = k * k * (3 - 2 * k);
+                if (sk <= 0) continue;
+                for (let x = 0; x < w; x++) {
+                  const i = (y * w + x) * 4;
+                  arr[i] = arr[i] * (1 - sk) + 0.055 * sk; arr[i + 1] = arr[i + 1] * (1 - sk) + 0.06 * sk; arr[i + 2] = arr[i + 2] * (1 - sk) + 0.065 * sk;
+                }
+              }
+              tex.needsUpdate = true;
+            }
+            const pm = new THREE.PMREMGenerator(renderer);
+            pm.compileEquirectangularShader();
+            tex.mapping = THREE.EquirectangularReflectionMapping;
+            const hrt = pm.fromEquirectangular(tex, 0);
+            scene.environment = hrt.texture;
+            NC._hdriEnvReady = true;
+            tex.dispose(); pm.dispose();
+          } catch (e2) { console.warn('HDRI PMREM failed, keep fallback env', e2 && e2.message); }
+        }, undefined, function (e) { console.warn('HDRI load failed, keep fallback env'); });
+      } catch (e) {}
+    }
 
     // 光照
     hemi = new THREE.HemisphereLight(0xffd9bd, 0x44527e, 0.62);
@@ -183,6 +233,8 @@
     if (NC.Streets) { try { NC.Streets.build(scene, W()); } catch (e) { console.warn('streets init failed', e); } }
     if (NC.Detail) { try { NC.Detail.build(scene, W()); } catch (e) { console.warn('detail init failed', e); } }
     if (NC.Facade) { try { NC.Facade.build(scene, W()); } catch (e) { console.warn('facade init failed', e); } }
+    if (NC.CityLife) { try { NC.CityLife.init(scene, W()); } catch (e) { console.warn('citylife init failed', e); } }
+    if (NC.GroundAO) { try { NC.GroundAO.build(scene, W()); } catch (e) { console.warn('groundao init failed', e); } }
     // 橘子洲烟花秀（粒子池）
     if (NC.Fireworks) { try { NC.Fireworks.init(scene); } catch (e) { console.warn('fireworks init failed', e); } }
 
@@ -337,8 +389,8 @@
     G.vehicles = []; G.peds = []; G.bullets = []; G.proj = [];
     storyGang = []; storyNpcs.clear();
     for (const sp of W().parked) addVehicle(new NC.Vehicle(sp.type, sp.color, sp.x, sp.z, sp.angle, { driver: 'none' }));
-    for (let i = 0; i < 10; i++) spawnTraffic(true);
-    for (let i = 0; i < 14; i++) spawnPed(true);
+    for (let i = 0; i < 28; i++) spawnTraffic(true);
+    for (let i = 0; i < 40; i++) spawnPed(true);
     buildPickups();
 
     player.onFoot = true; player.car = null; player.hp = 100; player.money = 250; player.vy = 0; player.speed = 0;
@@ -418,9 +470,9 @@
         if (dd < (initial ? 55 : 82) || dd > 230) continue;
       }
       if (vehicleNear(p.x, p.z, 12)) continue;
-      const type = NC.pick(['sedan', 'sedan', 'suv', 'taxi', 'sport', 'suv', 'sedan']);
+      const type = NC.pick(['sedan', 'sedan', 'suv', 'taxi', 'sport', 'suv', 'sedan', 'bus', 'pickup', 'sedan', 'taxi', 'pickup', 'ambulance']);
       const color = type === 'taxi' ? 0xf7c531 : NC.pick(CAR_COLORS);
-      const sp = NC.rand(11, 16);
+      const sp = type === 'bus' ? NC.rand(9, 12) : NC.rand(11, 16);
       const v = new NC.Vehicle(type, color, p.x, p.z, p.ang, { driver: 'traffic', ai: { route: r, idx: p.idx, baseSpeed: sp } });
       v.vx = Math.sin(p.ang) * sp; v.vz = Math.cos(p.ang) * sp; v.speed = sp;
       addVehicle(v);
@@ -480,7 +532,7 @@
   const PAD = 0.95;
   function spawnPed(initial) {
     const fx = G.focusX(), fz = G.focusZ();
-    const cands = NC.nearBlocks ? NC.nearBlocks(fx, fz, initial ? 14 : 38, initial ? 85 : 120) : [];
+    const cands = NC.nearBlocks ? NC.nearBlocks(fx, fz, initial ? 12 : 34, initial ? 80 : 105) : [];
     for (let t = 0; t < 40; t++) {
       let blk;
       if (cands.length) blk = NC.pick(cands);
@@ -491,9 +543,24 @@
       const per = 4 * (blk.hx + blk.hz + PAD * 2), tt = NC.rand(0, per), dir = Math.random() < 0.5 ? 1 : -1;
       const q = blockPoint(blk, tt, PAD);
       if (NC.inWater(q[0], q[1]) || NC.hitAABB(q[0], q[1], 0.45)) continue;
-      if (!initial && Math.hypot(q[0] - fx, q[1] - fz) < 38) continue;
+      if (!initial && Math.hypot(q[0] - fx, q[1] - fz) < 28) continue;
       const p = new NC.Ped(scene, null, NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg());
       p.setBlock(blk.cx, blk.cz, tt, dir, blk.hx + PAD, blk.hz + PAD);
+      G.peds.push(p);
+      return p;
+    }
+    // 兜底：周边建筑外沿被底商台阶/开间构件占用时，改在人行道/广场空地铺一块 14×14m 小绕行矩形
+    for (let t = 0; t < 36; t++) {
+      const a = Math.random() * Math.PI * 2, r = initial ? NC.rand(16, 75) : NC.rand(30, 92);
+      const cx = fx + Math.sin(a) * r, cz = fz + Math.cos(a) * r, hx = 7, hz = 7;
+      let ok = true;
+      for (let s = -hx; s <= hx && ok; s += 3.5) {
+        if (NC.hitAABB(cx + s, cz - hz, 0.5) || NC.hitAABB(cx + s, cz + hz, 0.5) || NC.hitAABB(cx - hx, cz + s, 0.5) || NC.hitAABB(cx + hx, cz + s, 0.5) || NC.inWater(cx + s, cz - hz)) ok = false;
+      }
+      if (!ok) continue;
+      const tt = NC.rand(0, 4 * (hx + hz)), dir = Math.random() < 0.5 ? 1 : -1;
+      const p = new NC.Ped(scene, null, NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg());
+      p.setBlock(cx, cz, tt, dir, hx, hz);
       G.peds.push(p);
       return p;
     }
@@ -725,10 +792,11 @@
     if (player.jumpAnimT > 0) return;
     if (player.punchT > 0) return;
     if (player.shootAnimT > 0) {
-      if (player.weapon === 'smg' && I.mouse.left) { ch.play('fire1', { speed: 2.1, fade: 0.04 }); player.shootAnimT = 0.24; }
+      if (long && I.mouse.left) { ch.play(long ? 'fireLong' : 'fire1', { speed: 2.1, fade: 0.04 }); player.shootAnimT = 0.24; }
+      else if (player.weapon === 'pistol' && I.mouse.left) { ch.play('fire1', { speed: 2.1, fade: 0.04 }); player.shootAnimT = 0.24; }
       return;
     }
-    if (player.aiming) { ch.play(moving ? 'runRifle' : (long ? 'aim2' : 'aim1'), { speed: moving ? 1.25 : 1, fade: 0.14 }); return; }
+    if (player.aiming) { ch.play(moving ? (long ? 'rifleWalk' : 'pistolWalk') : (long ? 'aim2' : 'aim1'), { speed: moving ? 1.15 : 1, fade: 0.16 }); return; }
     if (moving) ch.play(sprint ? 'run' : 'walk', { speed: sprint ? 1.05 : 1.08, fade: 0.16 });
     else ch.play('idle', { fade: 0.22 });
   }
@@ -998,10 +1066,13 @@
       startReload();
     }
     if (muzzleLight) { if (muzzleLight.intensity > 0.05) muzzleLight.intensity *= Math.exp(-dt * 30); else muzzleLight.intensity = 0; }
-    if (player.ch && player.ch.gunMount) {
+    if (player.ch && player.ch.gunMount && !(player.ch.gun && player.ch.gun.userData && player.ch.gun.userData.glb)) {
+      // 仅旧版拼装枪使用固定 rotation.x=π 翻转；GLB 精模枪由 chars.js 按骨骼四元数动态对准
       const g = player.ch.gunMount;
       g.rotation.x = Math.PI + player.gunKick * 0.2;
       g.position.z = 0.05 - player.gunKick * 0.06;
+    } else if (player.ch && player.ch.gunMount && player.ch.gun && player.ch.gun.userData && player.ch.gun.userData.glb) {
+      player.ch.gun.position.z = -player.gunKick * 0.03;
     }
   }
 
@@ -1141,7 +1212,7 @@
     return g;
   }
   function spawnProj(kind, owner, x, y, z, vx, vy, vz, fuse) {
-    const mesh = makeProjMesh(kind);
+    const mesh = (kind === 'grenade' && NC.Assets3D) ? (NC.Assets3D.makeGrenadeModel() || makeProjMesh(kind)) : makeProjMesh(kind);
     mesh.position.set(x, y, z); scene.add(mesh);
     const pr = { kind: kind, owner: owner, x: x, y: y, z: z, vx: vx, vy: vy, vz: vz, fuse: fuse || 4, life: 5.5, mesh: mesh };
     G.proj.push(pr); return pr;
@@ -2051,6 +2122,7 @@
       }
       if (G.radio > 0) notify('♪ ' + RADIO_NAMES[G.radio] + ' · [ ] 切换电台', '#8be9ff');
       best.driver = 'player'; best.ai = null; best.handbrake = false; best.brake = 0; best.throttle = 0; best.reverse = false; best.copOut = false;
+      if (best.type === 'sport' && NC.Assets3D) NC.Assets3D.upgradeSport(best);
       player.car = best; player.onFoot = false; player.aiming = false; player.mesh.visible = false;
       cam.yaw = best.angle; cam.pitch = 0.2; cam.manualT = 0;
       snapCamera();
@@ -2445,7 +2517,8 @@
     // 补充交通
     if (G.state !== 'menu' && !insideCell) {
       const traffic = G.vehicles.filter(v => !v.dead && v.driver === 'traffic').length;
-      if (traffic < 10) spawnTraffic(false);
+      G.trafficFillT = (G.trafficFillT || 0) - dt;
+      if (traffic < 32 && G.trafficFillT <= 0) { spawnTraffic(false); G.trafficFillT = 0.3; }
     }
   }
 
@@ -2466,6 +2539,7 @@
   };
 
   function updatePeds(dt) {
+    let civCount = 0;
     for (let i = G.peds.length - 1; i >= 0; i--) {
       const p = G.peds[i];
       p.update(dt);
@@ -2482,13 +2556,14 @@
       if (p.remove) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
       if (p.dead && p.deadT > 14) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
       if (!p.dead && !p.isCop && !p.gang && !p.story && !p.homie && !p.mil) {
+        civCount++;
         const dx = p.x - G.focusX(), dz = p.z - G.focusZ();
-        if (dx * dx + dz * dz > 240 * 240) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
+        if (dx * dx + dz * dz > 155 * 155) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
       }
     }
-    if (G.state === 'play' && !insideCell && G.peds.length < 14) {
+    if (G.state === 'play' && !insideCell && civCount < 46) {
       G.pedSpawnT -= dt;
-      if (G.pedSpawnT <= 0) { spawnPed(false); G.pedSpawnT = 0.9; }
+      if (G.pedSpawnT <= 0) { for (let k = 0; k < 3 && civCount + k < 46; k++) spawnPed(false); G.pedSpawnT = 0.2; }
     }
   }
 
@@ -3428,6 +3503,7 @@
 
     if (NC.Detail) NC.Detail.update(dt, player.x, player.z);
     if (NC.Facade) NC.Facade.update(dt, player.x, player.z, camera);
+    if (NC.CityLife) NC.CityLife.update(dt, player.x, player.z, camera);
     if (G.photoMode) { updatePhoto(dt); return; }
     if (G.state === 'menu') {
       updateVehicles(dt);
@@ -3520,7 +3596,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, life: NC.Life, detail: NC.Detail, facade: NC.Facade, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);
@@ -3531,6 +3607,7 @@
     let cp = 0, pp = 0;
     const jobs = [cc0Job, NC.Chars.init(function (v) { cp = v; loadStep(cp * 0.7 + pp * 0.3); }).catch(function (e) { console.warn('chars init failed', e); cp = 1; })];
     if (NC.Props) jobs.push(NC.Props.init(function (v) { pp = v; loadStep(cp * 0.7 + pp * 0.3); }).catch(function (e) { console.warn('props init failed', e); pp = 1; }));
+    if (NC.Assets3D) jobs.push(NC.Assets3D.load().catch(function (e) { console.warn('assets3d init failed', e); }));
     Promise.all(jobs).then(boot);
   } else cc0Job.then(boot);
 })(window.NC);

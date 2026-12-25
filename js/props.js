@@ -107,10 +107,10 @@
       const sp = W.spawn || { x: -250, z: 144 };
       const bins = {};
       const cap = {
-        bus_shelter: 170, street_palm_tree: 620, palm_tree_small: 260, telegraph_pole: 110, steel_guard_rail: 150, shipping_container: 24,
+        bus_shelter: 170, street_palm_tree: 0, palm_tree_small: 0, telegraph_pole: 110, steel_guard_rail: 150, shipping_container: 24,
         phone_booth: 90, town_square_fountain: 0, trimmed_hedge: 260, broadleaf_clump: 320, stone_slab: 160, roadworks_sawhorse: 60,
         wheeled_trash_container: 120, park_bench: 260, bike_rack: 120, information_totem: 90, market_crate_fruit: 90,
-        concrete_planter: 200, tall_planter_grass: 200, potted_plant: 220, potted_palm: 110, parking_meter: 280,
+        concrete_planter: 200, tall_planter_grass: 200, potted_plant: 220, potted_palm: 0, parking_meter: 280,
         fire_hydrant: 220, mailbox: 100, street_trash_bin: 260, bollard: 220, bush: 200, flowering_bush: 140,
         traffic_cone: 90, metal_drum_blue: 40, old_tire: 40, shopping_cart: 30,
       };

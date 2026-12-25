@@ -111,7 +111,7 @@
     if (api.G.vehicles.some(v => !v.dead && v.garageId === ent.id)) { notify('这辆车已在城中', '#ffd166'); return false; }
     const f = focus();
     const q = api.freeSpot(f.x, f.z, 4, 10);
-    const v = new NC.Vehicle(ent.type, ent.color, q.x, q.z, api.cam ? api.cam.yaw : api.player.angle, { driver: 'none', ai: null });
+    const v = new NC.Vehicle(ent.type, ent.color, q.x, q.z, api.cam ? api.cam.yaw : api.player.angle, { driver: 'none', ai: null, ferrari: ent.type === 'sport' });
     applyUpgrade(v, ent.upg);
     v.garageId = ent.id;
     v.hp = Math.max(12, Math.min(ent.hp, ent.maxHp));
