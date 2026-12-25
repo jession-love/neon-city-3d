@@ -532,19 +532,29 @@
     }
     for (const p of G.peds) { if (!p.dead && p.mil) p.remove = true; }
   }
-  // 按 H 收编附近路人为小弟（最多 4 人）：跟随玩家、遇敌自动开火
-  function recruitHomie() {
-    if (G.state !== 'play' || insideCell) return;
-    if (player.car) { notify('先下车再收小弟', '#ffd166'); return; }
-    const n = G.peds.filter(p => p.homie && !p.dead).length;
-    if (n >= 4) { notify('小弟已满（4 / 4）', '#ffd166'); return; }
-    let best = null, bd = 8.0;
+  // 附近可收编的路人（按距离排序）
+  function recruitablePeds(radius) {
+    const out = [];
     for (const p of G.peds) {
       if (p.dead || p.homie || p.isCop || p.gang || p.mil || p.story || p.state === 'cop') continue;
       const d = Math.hypot(p.x - player.x, p.z - player.z);
-      if (d < bd) { bd = d; best = p; }
+      if (d < radius) out.push({ p: p, d: d });
     }
-    if (!best) { notify('附近没有可收编的路人（靠近 8 米内按 H）', '#ffd166'); return; }
+    out.sort((a, b) => a.d - b.d);
+    return out;
+  }
+  // 按 H 收编附近路人为小弟（最多 4 人）：跟随玩家、遇敌自动开火
+  function recruitHomie() {
+    if (G.state !== 'play' || insideCell) return;
+    const n = G.peds.filter(p => p.homie && !p.dead).length;
+    if (n >= 4) { notify('小弟已满（4 / 4）', '#ffd166'); return; }
+    if (player.car) {
+      if (Math.abs(player.car.speed) > 8) { notify('先减速停车，再按 H 收小弟', '#ffd166'); return; }
+      exitCar();
+    }
+    const cand = recruitablePeds(18);
+    if (!cand.length) { notify('附近没有可收编的路人（走近 18 米内按 H）', '#ffd166'); return; }
+    const best = cand[0].p;
     best.homie = true; best.state = 'homie'; best.isCop = false;
     best.hp = 120; best.maxHp = 120; best.shootT = 0.4; best.mesh.visible = true;
     if (best.ch) best.ch.setWeapon('smg'); else NC.setHumanWeapon(best.mesh, 'smg');
@@ -2589,7 +2599,9 @@
     } else {
       const nd = G.state === 'play' && !G.panelOpen ? nearestDoor() : null;
       const ns = G.state === 'play' && !G.panelOpen ? nearestShop() : null;
-      $('modeTag').textContent = nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
+      const homieN = G.peds.filter(p => p.homie && !p.dead).length;
+      const canRecruit = G.state === 'play' && !G.panelOpen && homieN < 4 ? recruitablePeds(18).length : 0;
+      $('modeTag').textContent = canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
       $('speedNum').textContent = Math.round(player.speed * 3.6);
       $('carName').textContent = nd ? '入口 · ' + nd.name : ns ? '商店 · ' + ns.name : '步行';
     }
