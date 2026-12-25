@@ -10,29 +10,43 @@
   const SUN_DIR = new THREE.Vector3(-0.5, 0.34, -0.8).normalize();
 
   // ---------------- 武器表 ----------------
-  const WKEYS = ['fist', 'pistol', 'smg', 'shotgun'];
+  const WKEYS = ['fist', 'pistol', 'smg', 'shotgun', 'rpg', 'grenade'];
   const WEAPONS = {
     fist: { name: '徒手', dmg: 26, rate: 0.42, melee: true },
     pistol: { name: '手枪', dmg: 34, rate: 0.16, speed: 170, spread: 0.01, pellets: 1, sfx: 1, pitch: 1, mag: 12, reload: 1.15, auto: false, kick: 1.0, bloomAdd: 0.5 },
     smg: { name: '冲锋枪', dmg: 19, rate: 0.075, speed: 190, spread: 0.026, pellets: 1, sfx: 0.9, pitch: 1.18, mag: 30, reload: 1.55, auto: true, kick: 0.55, bloomAdd: 0.2 },
     shotgun: { name: '霰弹枪', dmg: 14, rate: 0.8, speed: 130, spread: 0.06, pellets: 8, sfx: 1.25, pitch: 0.68, range: 44, mag: 6, reload: 2.0, auto: false, kick: 2.4, bloomAdd: 1.1 },
+    rpg: { name: '火箭筒', dmg: 260, rate: 1.1, speed: 58, spread: 0.004, pellets: 1, sfx: 1.7, pitch: 0.48, mag: 1, reload: 2.4, auto: false, kick: 3.0, bloomAdd: 0.8, rocket: true },
+    grenade: { name: '手榴弹', dmg: 190, rate: 0.95, speed: 15.5, spread: 0.01, pellets: 1, sfx: 0.8, pitch: 0.6, mag: 4, reload: 1.7, auto: false, kick: 0.7, bloomAdd: 0.2, throwable: true },
   };
+  const WANTED_MAX = 6;
+  // 每星通缉强度：警车数 / 射击间隔 / 散布 / 伤害 / 特警比例 / 警员血量 / 直升机 / 军队（坦克+装甲车+士兵）
+  const WANTED_CFG = [
+    null,
+    { cars: 1, fire: [1.0, 1.5], spread: 0.12, dmg: 6, swat: 0, copHp: 70, heli: false, army: false },
+    { cars: 2, fire: [0.85, 1.25], spread: 0.105, dmg: 7, swat: 0, copHp: 80, heli: false, army: false },
+    { cars: 3, fire: [0.7, 1.05], spread: 0.09, dmg: 8, swat: 0.3, copHp: 90, heli: false, army: false },
+    { cars: 4, fire: [0.55, 0.85], spread: 0.08, dmg: 9, swat: 0.7, copHp: 100, heli: true, army: false },
+    { cars: 5, fire: [0.45, 0.7], spread: 0.07, dmg: 10, swat: 0.9, copHp: 110, heli: true, army: false },
+    { cars: 3, fire: [0.5, 0.8], spread: 0.075, dmg: 10, swat: 0.9, copHp: 120, heli: true, army: true },
+  ];
+  function wantedCfg() { return WANTED_CFG[Math.max(1, Math.min(WANTED_MAX, G.wanted))] || WANTED_CFG[1]; }
   const RADIO_NAMES = ['关闭', 'FM 98.6 星城交通广播', 'FM 101.7 长沙音乐台', 'FM 90.1 湘江之声'];
   const PLAYER_CFG = { model: 'Male_Adult_12', skin: '#d9a273', shirt: '#0b8f86', sleeve: '#0b8f86', longSleeve: true, tee: '#e8e5dc', pants: '#20283f', shoes: '#e9e9ea', hair: '#1c1310', gun: false };
 
   const G = NC.game = {
     state: 'menu', time: 0, shake: 0, wanted: 0, heat: 0, pedCd: 0, dmgFlash: 0, hitT: 0, hitHead: false, hitKill: false,
-    vehicles: [], peds: [], bullets: [], pickups: [],
+    vehicles: [], peds: [], bullets: [], pickups: [], proj: [],
     mission: { stage: 0, x: 130, z: 5, tx: 0, tz: 0, timer: 0, maxTimer: 55, cool: 0.5, type: 'deliver', hintT: 0 },
     wastedT: 0, policeTimer: 0, pedSpawnT: 0, copNear: false,
-    heli: null, panelOpen: false, wheelOpen: false, phoneOpen: false, dialogOpen: false, radio: 0, sens: 1,
+    heli: null, panelOpen: false, wheelOpen: false, phoneOpen: false, dialogOpen: false, radio: 0, sens: 1, armyTimer: 0,
     focusX() { return player.car ? player.car.x : player.x; },
     focusZ() { return player.car ? player.car.z : player.z; },
   };
   const player = NC.player = {
     onFoot: true, car: null, x: 122, z: -32.6, y: 0.16, vy: 0, angle: -Math.PI / 2, hp: 100, money: 250,
     speed: 0, phase: 0, mesh: null, fireT: 0, hitCd: 0, regenT: 0, aiming: false, jump: false,
-    weapon: 'pistol', owned: { smg: false, shotgun: false }, ammo: { pistol: 48, smg: 0, shotgun: 0 }, mag: { pistol: 12, smg: 0, shotgun: 0 }, punchT: 0,
+    weapon: 'pistol', owned: { smg: false, shotgun: false, rpg: false, grenade: false }, ammo: { pistol: 48, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }, mag: { pistol: 12, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }, punchT: 0,
     ch: null, reloadT: 0, reloadMax: 0, bloom: 0, shootAnimT: 0, jumpAnimT: 0, gunKick: 0,
     cfg: Object.assign({}, PLAYER_CFG),
   };
@@ -190,7 +204,7 @@
 
     // 通缉星
     const starsEl = $('stars');
-    for (let i = 0; i < 5; i++) { const s = document.createElement('span'); s.textContent = '★'; starsEl.appendChild(s); }
+    for (let i = 0; i < WANTED_MAX; i++) { const s = document.createElement('span'); s.textContent = '★'; starsEl.appendChild(s); }
 
     // 输入与界面
     NC.initInput(canvas, onKey);
@@ -306,7 +320,8 @@
     exitInterior(true);
     for (const v of G.vehicles) scene.remove(v.mesh);
     for (const p of G.peds) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); }
-    G.vehicles = []; G.peds = []; G.bullets = [];
+    for (const pr of G.proj) scene.remove(pr.mesh);
+    G.vehicles = []; G.peds = []; G.bullets = []; G.proj = [];
     storyGang = []; storyNpcs.clear();
     for (const sp of W().parked) addVehicle(new NC.Vehicle(sp.type, sp.color, sp.x, sp.z, sp.angle, { driver: 'none' }));
     for (let i = 0; i < 10; i++) spawnTraffic(true);
@@ -314,7 +329,7 @@
     buildPickups();
 
     player.onFoot = true; player.car = null; player.hp = 100; player.money = 250; player.vy = 0; player.speed = 0;
-    player.weapon = 'pistol'; player.owned = { smg: false, shotgun: false }; player.ammo = { pistol: 48, smg: 0, shotgun: 0 }; player.mag = { pistol: 12, smg: 0, shotgun: 0 }; player.punchT = 0;
+    player.weapon = 'pistol'; player.owned = { smg: false, shotgun: false, rpg: false, grenade: false }; player.ammo = { pistol: 48, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }; player.mag = { pistol: 12, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }; player.punchT = 0;
     player.reloadT = 0; player.reloadMax = 0; player.bloom = 0; player.shootAnimT = 0; player.jumpAnimT = 0; player.gunKick = 0;
     player.cfg = Object.assign({}, PLAYER_CFG);
     if (player.ch) rebuildPlayerMesh(); else if (player.mesh) NC.setHumanWeapon(player.mesh, 'pistol');
@@ -334,7 +349,7 @@
     player.mesh.visible = true; player.mesh.position.set(player.x, player.y, player.z); player.mesh.rotation.set(0, player.angle, 0);
     if (player.ch) { player.ch.play('idle', { fade: 0 }); player.ch.setWeapon('pistol'); } else NC.poseHuman(player.mesh, 0, 0, {});
 
-    G.wanted = 0; G.heat = 0; G.policeTimer = 0; G.pedCd = 0; G.shake = 0; G.wastedT = 0; G.dmgFlash = 0; G.pedSpawnT = 0;
+    G.wanted = 0; G.heat = 0; G.policeTimer = 0; G.armyTimer = 0; G.pedCd = 0; G.shake = 0; G.wastedT = 0; G.dmgFlash = 0; G.pedSpawnT = 0;
     G.mission.stage = 0; G.mission.timer = 0; G.mission.cool = 0.5;
     deliveryMark.visible = false;
     if (storyMark) storyMark.visible = false;
@@ -463,15 +478,79 @@
     const skin = NC.pick(SKINS);
     const cfg = { skin: skin, shirt: '#2a4696', sleeve: '#2a4696', longSleeve: true, pants: '#161c30', shoes: '#0d0d10', hair: '#1c1310', hat: '#16224a', gun: true };
     const oldLook = { parts: { hair: 'hair_short', top: 'top_long', bottom: 'bottom_trousers', boots: 'boots_tall', hat: 'hat_cap' }, colors: { skin: skin, hair: '#1c1310', shirt: '#2a4696', linen: '#1b2f66', trousers: '#161c30', boots: '#0d0d10', hat: '#16224a', belt: '#0d0d10' } };
-    const useSwat = !!(NC.Chars && NC.Chars.ready && (G.wanted >= 4 && Math.random() < 0.65));
+    const wc = wantedCfg();
+    const useSwat = !!(NC.Chars && NC.Chars.ready && (Math.random() < wc.swat));
     const look = (NC.Chars && NC.Chars.ready) ? (useSwat ? NC.Chars.swatLook() : NC.Chars.randomCopLook()) : oldLook;
     const p = new NC.Ped(scene, cfg, look);
-    p.isCop = true; p.state = 'cop'; p.swat = useSwat; p.hp = useSwat ? 110 : 70; p.maxHp = p.hp; p.mesh.visible = true;
+    p.isCop = true; p.state = 'cop'; p.swat = useSwat; p.hp = useSwat ? wc.copHp + 25 : wc.copHp; p.maxHp = p.hp; p.mesh.visible = true;
+    p.shootT = NC.rand(wc.fire[0], wc.fire[1]) + 0.3;
     p.x = x; p.z = z; p.angle = Math.atan2(player.x - x, player.z - z);
     p.mesh.position.set(x, NC.groundH(x, z), z); p.mesh.rotation.set(0, p.angle, 0);
     if (p.ch) { p.ch.setWeapon('pistol'); p.ch.play('aim1', { fade: 0 }); } else NC.poseHuman(p.mesh, 0, 0, { aim: true });
     G.peds.push(p);
     return p;
+  }
+  // 军队士兵（6★ 从装甲运兵车下车）：普通步枪兵 / 火箭筒兵
+  function spawnMil(x, z, rpg) {
+    const skin = NC.pick(SKINS);
+    const cfg = { skin: skin, shirt: '#3f4d33', sleeve: '#3f4d33', longSleeve: true, pants: '#2c3524', shoes: '#14150f', hair: '#1c1310', hat: '#2c3524', gun: true };
+    const look = (NC.Chars && NC.Chars.ready) ? NC.Chars.swatLook() : null;
+    const p = new NC.Ped(scene, cfg, look);
+    p.isCop = false; p.mil = true; p.rpg = !!rpg; p.state = 'cop'; p.swat = false;
+    p.hp = rpg ? 95 : 85; p.maxHp = p.hp; p.mesh.visible = true;
+    p.shootT = NC.rand(0.8, 1.8);
+    p.x = x; p.z = z; p.angle = Math.atan2(player.x - x, player.z - z);
+    p.mesh.position.set(x, NC.groundH(x, z), z); p.mesh.rotation.set(0, p.angle, 0);
+    const kind = rpg ? 'rpg' : 'smg';
+    if (p.ch) { p.ch.setWeapon(kind); p.ch.play('aim1', { fade: 0 }); } else NC.poseHuman(p.mesh, 0, 0, { aim: true, long: true });
+    G.peds.push(p);
+    return p;
+  }
+  // 军队载具：主战坦克 / 装甲运兵车（6★ 通缉到场）
+  function spawnArmy(kind) {
+    const fx = G.focusX(), fz = G.focusZ();
+    const routes = W().routes;
+    const near = NC.nearRoutes ? NC.nearRoutes(fx, fz, 110, 230) : [];
+    for (let t = 0; t < 80; t++) {
+      let p;
+      if (near.length) { const s = NC.pick(near); p = NC.routePoint(s.r, s.d); }
+      else { const r = NC.pick(routes); p = NC.routePoint(r, Math.random() * r.total); const dd = Math.hypot(p.x - fx, p.z - fz); if (dd < 110 || dd > 230) continue; }
+      if (NC.hitAABB(p.x, p.z, 2.2) || NC.inWater(p.x, p.z)) continue;
+      const ang = Math.atan2(fx - p.x, fz - p.z);
+      const v = new NC.Vehicle(kind, undefined, p.x, p.z, ang, { driver: 'army', ai: { mode: 'chase', shootT: kind === 'tank' ? 2.4 : 1.0, dropT: 0, dropped: false, stuckT: 0, reverseT: 0, recoil: 0 } });
+      v.army = true;
+      addVehicle(v);
+      NC.particles.ring(p.x, 0.6, p.z, 1, 0.3, 0.3, 12);
+      notify(kind === 'tank' ? '军队出动 · 主战坦克已进场！' : '军队出动 · 装甲运兵车正在接近！', '#ff8b6b');
+      return v;
+    }
+    return null;
+  }
+  function clearArmy() {
+    for (const v of G.vehicles) {
+      if (!v.dead && v.driver === 'army') { v.ai = { mode: 'leave', t: 0 }; }
+    }
+    for (const p of G.peds) { if (!p.dead && p.mil) p.remove = true; }
+  }
+  // 按 H 收编附近路人为小弟（最多 4 人）：跟随玩家、遇敌自动开火
+  function recruitHomie() {
+    if (G.state !== 'play' || insideCell) return;
+    if (player.car) { notify('先下车再收小弟', '#ffd166'); return; }
+    const n = G.peds.filter(p => p.homie && !p.dead).length;
+    if (n >= 4) { notify('小弟已满（4 / 4）', '#ffd166'); return; }
+    let best = null, bd = 8.0;
+    for (const p of G.peds) {
+      if (p.dead || p.homie || p.isCop || p.gang || p.mil || p.story || p.state === 'cop') continue;
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (!best) { notify('附近没有可收编的路人（靠近 8 米内按 H）', '#ffd166'); return; }
+    best.homie = true; best.state = 'homie'; best.isCop = false;
+    best.hp = 120; best.maxHp = 120; best.shootT = 0.4; best.mesh.visible = true;
+    if (best.ch) best.ch.setWeapon('smg'); else NC.setHumanWeapon(best.mesh, 'smg');
+    NC.particles.ring(best.x, 1.2, best.z, 0.3, 0.8, 0.5, 12);
+    NC.audio.ok();
+    notify('收编小弟（' + (n + 1) + ' / 4）· 会跟着你并自动开火', '#7dffb2');
   }
   function spawnFleePed(x, z) {
     const p = new NC.Ped(scene, null, NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg());
@@ -492,16 +571,40 @@
     return p;
   }
 
+  let cashMatCache = null;
+  function makeCashMesh() {
+    if (!cashMatCache) {
+      cashMatCache = {
+        bill: new THREE.MeshStandardMaterial({ color: 0x3ddc84, emissive: 0x1a9c5c, emissiveIntensity: 0.9, roughness: 0.4, metalness: 0.3 }),
+        band: new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe08a, emissiveIntensity: 0.8, roughness: 0.4 }),
+      };
+    }
+    const g = new THREE.Group();
+    const m1 = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.34, 0.22), cashMatCache.bill);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.37, 0.24), cashMatCache.band);
+    g.add(m1, band);
+    return g;
+  }
+  // 打死路人 / 敌人掉落的现金：直接掉在尸体旁，45 秒不捡会消失
+  function dropCash(x, z, val) {
+    if (!scene) return;
+    const g = makeCashMesh();
+    g.position.set(x, 1.0, z);
+    scene.add(g);
+    G.pickups.push({ x: x, z: z, val: val, mesh: g, taken: false, respawnT: 0, temp: true, life: 45 });
+  }
+  function cashDropValue(p) {
+    if (p.gang) return 80 + Math.floor(Math.random() * 90);
+    if (p.mil) return 40 + Math.floor(Math.random() * 50);
+    if (p.isCop) return 25 + Math.floor(Math.random() * 45);
+    const base = 12 + Math.floor(Math.random() * 38);
+    return Math.random() < 0.14 ? base + 60 : base;
+  }
   function buildPickups() {
     for (const p of G.pickups) scene.remove(p.mesh);
     G.pickups = [];
-    const cashM = new THREE.MeshStandardMaterial({ color: 0x3ddc84, emissive: 0x1a9c5c, emissiveIntensity: 0.9, roughness: 0.4, metalness: 0.3 });
-    const bandM = new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe08a, emissiveIntensity: 0.8, roughness: 0.4 });
     for (const sp of W().pickups) {
-      const g = new THREE.Group();
-      const m1 = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.34, 0.22), cashM);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.37, 0.24), bandM);
-      g.add(m1, band);
+      const g = makeCashMesh();
       g.position.set(sp.x, 1.0, sp.z);
       scene.add(g);
       G.pickups.push({ x: sp.x, z: sp.z, val: sp.val, mesh: g, taken: false, respawnT: 0 });
@@ -561,7 +664,7 @@
   function playerAnimUpdate(moving, sprint) {
     const ch = player.ch;
     if (!ch) return;
-    const long = player.weapon === 'smg' || player.weapon === 'shotgun';
+    const long = player.weapon === 'smg' || player.weapon === 'shotgun' || player.weapon === 'rpg';
     if (player.reloadT > 0) {
       const sp = (long ? 1.58 : 1.17) / Math.max(0.3, player.reloadMax);
       ch.play(long ? 'reload2' : 'reload1', { once: true, fade: 0.08, speed: sp });
@@ -662,13 +765,32 @@
     const c = player.car;
     if (!c || c.dead) { exitCar(true); return; }
     player.jump = false;
-    c.throttle = (I.keys.KeyW || I.keys.ArrowUp) ? 1 : 0;
-    c.brake = (I.keys.KeyS || I.keys.ArrowDown) ? 1 : 0;
-    c.reverse = true;
-    c.steerInput = ((I.keys.KeyA || I.keys.ArrowLeft) ? 1 : 0) - ((I.keys.KeyD || I.keys.ArrowRight) ? 1 : 0);
-    c.handbrake = !!I.keys.Space;
-    c.braking = c.brake > 0 && c.speed > 0.5;
-    player.x = c.x; player.z = c.z; player.y = 0;
+      c.throttle = (I.keys.KeyW || I.keys.ArrowUp) ? 1 : 0;
+      c.brake = (I.keys.KeyS || I.keys.ArrowDown) ? 1 : 0;
+      c.reverse = true;
+      c.steerInput = ((I.keys.KeyA || I.keys.ArrowLeft) ? 1 : 0) - ((I.keys.KeyD || I.keys.ArrowRight) ? 1 : 0);
+      c.handbrake = !!I.keys.Space;
+      c.braking = c.brake > 0 && c.speed > 0.5;
+      player.x = c.x; player.z = c.z; player.y = 0;
+      if (c.type === 'tank') {
+        // 坦克：炮塔跟随镜头，左键发射主炮
+        player.mesh.visible = false;
+        const u = c.mesh.userData;
+        if (u.turret) u.turret.rotation.y = NC.angleTo(u.turret.rotation.y, cam.yaw - c.angle, dt * 6);
+        if (u.barrel) u.barrel.position.z = 1.5 - (c.recoil || 0);
+        c.recoil = Math.max(0, (c.recoil || 0) - dt * 5);
+        c.cannonT = Math.max(0, (c.cannonT || 0) - dt);
+        if (I.mouse.left && c.cannonT <= 0 && G.state === 'play') {
+          c.cannonT = 1.6; c.recoil = 0.75;
+          camera.getWorldDirection(_aimV);
+          let sx = c.x, sy = 2.5, sz = c.z;
+          if (u.turret && u.muzzle) { const m = new THREE.Vector3().copy(u.muzzle); u.turret.localToWorld(m); sx = m.x; sy = m.y; sz = m.z; }
+          spawnShell('player', sx, sy, sz, _aimV.x, _aimV.y + 0.02, _aimV.z, 66);
+          NC.audio.explode(); cam.kickP += 0.12; G.shake = Math.max(G.shake, 8);
+          c.vx -= Math.sin(c.angle) * 1.5; c.vz -= Math.cos(c.angle) * 1.5;
+        }
+        return;
+      }
     // 漂移轮胎烟
     const lx = Math.cos(c.angle), lz = -Math.sin(c.angle);
     const slip = Math.abs(c.vx * lx + c.vz * lz);
@@ -816,18 +938,19 @@
       const hx = player.x + fx * 1.15, hz = player.z + fz * 1.15;
       let hit = false;
       for (const p of G.peds) {
-        if (p.dead || p.story) continue;
+        if (p.dead || p.story || p.homie) continue;
         const dx = p.x - hx, dz = p.z - hz;
         if (dx * dx + dz * dz < 1.8) {
           hit = true;
           let killed = true;
+          p.byPlayer = true;
           if (p.hit) killed = p.hit(wp.dmg, fx, fz, 'body'); else p.kill(fx * 5.5 + NC.rand(-1, 1), fz * 5.5 + NC.rand(-1, 1));
           NC.particles.impact(p.x, 1.25, p.z, fx, 0.3, fz, [1, 0.85, 0.6]);
           NC.audio.hit(false); hitMark(false, killed);
           if (killed) {
             if (p.gang) notify('击倒九码头打手', '#ffd166');
-            else if (!p.isCop) { if (G.pedCd <= 0) { addWanted(1); G.pedCd = 0.6; notify('当街斗殴 · 通缉 +1', '#ff8b6b'); } }
-            else notify('击倒警察', '#ffd166');
+            else if (!p.isCop && !p.mil) { if (G.pedCd <= 0) { addWanted(1); G.pedCd = 0.6; notify('当街斗殴 · 通缉 +1', '#ff8b6b'); } }
+            else notify(p.mil ? '击倒士兵' : '击倒警察', '#ffd166');
           }
           break;
         }
@@ -844,6 +967,43 @@
       if (player.ammo[player.weapon] > 0) { startReload(); return; }
       player.fireT = 0.3; NC.audio.empty();
       notify('弹药耗尽 · 按 1 切回徒手，或去武装国度补给', '#ff8b6b');
+      return;
+    }
+    // 手榴弹：抛物线投掷，2.2 秒后爆炸
+    if (wp.throwable) {
+      player.mag[player.weapon]--;
+      player.fireT = wp.rate;
+      camera.getWorldDirection(_aimV);
+      const ox = player.x + Math.sin(player.angle) * 0.55, oz = player.z + Math.cos(player.angle) * 0.55;
+      const vx = _aimV.x * wp.speed, vz = _aimV.z * wp.speed;
+      spawnProj('grenade', 'player', ox, player.y + 1.45, oz, vx, NC.clamp(_aimV.y * wp.speed + 5.2, 2, 11), vz, 2.2);
+      if (player.ch) { player.ch.play('punch', { once: true, restart: true, fade: 0.05, speed: 1.6 }); player.shootAnimT = 0.2; }
+      NC.audio.shot(0.6, 0.65);
+      if (player.mag[player.weapon] === 0 && player.ammo[player.weapon] > 0) notify('手榴弹打空 · 自动补充', '#ffd166');
+      return;
+    }
+    // 火箭筒：发射火箭弹，命中范围爆炸
+    if (wp.rocket) {
+      player.mag[player.weapon]--;
+      let mx, my, mz;
+      if (player.ch) { player.ch.muzzleWorld(_muz); mx = _muz.x; my = _muz.y; mz = _muz.z; }
+      else { mx = player.x + Math.sin(player.angle) * 0.7; my = player.y + 1.45; mz = player.z + Math.cos(player.angle) * 0.7; }
+      const ap = aimPoint(140);
+      let dx = ap.x - mx, dy = ap.y - my, dz = ap.z - mz;
+      let L = Math.hypot(dx, dy, dz) || 1;
+      if (L < 3) { camera.getWorldDirection(_aimV); dx = _aimV.x; dy = _aimV.y; dz = _aimV.z; L = 1; }
+      dx /= L; dy /= L; dz /= L;
+      spawnProj('rocket', 'player', mx, my, mz, dx * wp.speed, dy * wp.speed, dz * wp.speed, 5.0);
+      NC.particles.muzzle(mx, my, mz, dx, dz);
+      if (muzzleLight) { muzzleLight.position.set(mx + dx * 0.4, my + 0.1, mz + dz * 0.4); muzzleLight.intensity = 14; }
+      NC.audio.shot(1.8, 0.45);
+      player.fireT = wp.rate; player.bloom = 1.0;
+      cam.kickP += 0.09; cam.kickY += NC.rand(-1, 1) * 0.02;
+      G.shake = Math.max(G.shake, 5.5);
+      if (player.ch) { player.ch.play('shoot2', { once: true, restart: true, fade: 0.04, speed: 1.7 }); player.shootAnimT = 0.42; }
+      scarePeds(player.x, player.z, 70);
+      if (player.mag[player.weapon] === 0 && player.ammo[player.weapon] > 0) notify('装填下一发火箭弹…', '#ffd166');
+      else if (player.mag[player.weapon] === 0) notify('火箭弹耗尽 · 去武装国度补给', '#ff8b6b');
       return;
     }
     player.mag[player.weapon]--;
@@ -883,6 +1043,140 @@
     else if (player.mag[player.weapon] === 0) notify(wp.name + '弹药耗尽', '#ff8b6b');
   }
 
+  // ============================================================ 火箭 / 手榴弹 / 坦克炮弹
+  function makeProjMesh(kind) {
+    const g = new THREE.Group();
+    if (kind === 'grenade') {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), NC.mat(0x435034, { roughness: 0.55, metalness: 0.35 }));
+      m.scale.set(1, 1.2, 1);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.06, 8), NC.mat(0x262a24));
+      cap.position.y = 0.15; g.add(m, cap);
+    } else {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.9, 10), NC.mat(kind === 'shell' ? 0x8a8f7a : 0x5b6b47, { roughness: 0.5, metalness: 0.4 }));
+      body.rotation.x = Math.PI / 2;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 10), NC.mat(0xb04828, { roughness: 0.45 }));
+      tip.rotation.x = Math.PI / 2; tip.position.z = 0.58;
+      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb347, toneMapped: false }));
+      flame.position.z = -0.52; g.add(body, tip, flame);
+    }
+    return g;
+  }
+  function spawnProj(kind, owner, x, y, z, vx, vy, vz, fuse) {
+    const mesh = makeProjMesh(kind);
+    mesh.position.set(x, y, z); scene.add(mesh);
+    const pr = { kind: kind, owner: owner, x: x, y: y, z: z, vx: vx, vy: vy, vz: vz, fuse: fuse || 4, life: 5.5, mesh: mesh };
+    G.proj.push(pr); return pr;
+  }
+  function spawnShell(owner, x, y, z, dx, dy, dz, speed) {
+    const L = Math.hypot(dx, dy, dz) || 1;
+    spawnProj('shell', owner, x, y, z, dx / L * speed, dy / L * speed, dz / L * speed, 5.5);
+    NC.particles.muzzle(x, y, z, dx / L, dz / L);
+    NC.audio.shot(1.9, 0.4);
+    G.shake = Math.max(G.shake, NC.clamp(16 - Math.hypot(x - G.focusX(), z - G.focusZ()) * 0.1, 0, 6));
+  }
+  function explodeAt(x, y, z, opt) {
+    opt = opt || {};
+    const rad = opt.rad || 8.5, owner = opt.owner || 'player';
+    const dmgPed = opt.dmgPed || 230, dmgVeh = opt.dmgVeh || 300, dmgPlayer = opt.dmgPlayer || 42;
+    NC.particles.explosion(x, Math.max(0.8, y), z);
+    if (rad > 8) NC.particles.explosion(x + NC.rand(-2, 2), Math.max(0.8, y) + 1, z + NC.rand(-2, 2));
+    NC.particles.smoke(x, Math.max(0.8, y), z, 2.2);
+    NC.audio.explode();
+    const pd = Math.hypot(x - G.focusX(), z - G.focusZ());
+    G.shake = Math.max(G.shake, NC.clamp(24 - pd * 0.22, 0, 18));
+    for (let i = 0; i < G.peds.length; i++) {
+      const p = G.peds[i];
+      if (p.dead || p.story || (p.homie && owner === 'player') || (owner === 'army' && (p.mil || p.isCop))) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d > rad) continue;
+      const dx = p.x - x, dz = p.z - z, dd = Math.hypot(dx, dz) || 1;
+      p.byPlayer = (owner === 'player');
+      if (d < rad * 0.45) p.kill(dx / dd * 9, dz / dd * 9);
+      else if (p.hit) p.hit(dmgPed * (1 - 0.55 * d / rad), dx / dd, dz / dd, 'body');
+      else p.kill(dx / dd * 7, dz / dd * 7);
+    }
+    for (let i = 0; i < G.vehicles.length; i++) {
+      const v = G.vehicles[i];
+      if (v.dead || (owner === 'army' && v.driver === 'army')) continue;
+      const dx = v.x - x, dz = v.z - z, d = Math.hypot(dx, dz);
+      if (d > rad + 1.5) continue;
+      const dd = d || 1, force = (1 - d / (rad + 1.5)) * 13;
+      v.vx += dx / dd * force; v.vz += dz / dd * force;
+      if (v === player.car && owner === 'player') continue;
+      v.damage(dmgVeh * (1 - 0.55 * d / (rad + 1.5)));
+    }
+    const self = owner === 'player';
+    const dp = player.car ? Math.hypot(player.car.x - x, player.car.z - z) : Math.hypot(player.x - x, player.z - z);
+    if (dp < rad) {
+      const falloff = 1 - 0.55 * dp / rad;
+      if (player.car) {
+        const c = player.car;
+        if (!(self && c.spec.tank)) c.damage(dmgPlayer * falloff * (self ? 0.45 : 1.4));
+        damagePlayer(dmgPlayer * falloff * (self ? 0.25 : 0.65) * (c.spec.tank ? 0.25 : 1), x, z, false);
+      } else damagePlayer(dmgPlayer * falloff * (self ? 0.42 : 1), x, z, false);
+    }
+  }
+  function updateProjectiles(dt) {
+    for (let i = G.proj.length - 1; i >= 0; i--) {
+      const p = G.proj[i];
+      let boom = false;
+      const ox = p.x, oy = p.y, oz = p.z;
+      p.fuse -= dt; p.life -= dt;
+      p.vy -= (p.kind === 'grenade' ? 18 : 0) * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.kind === 'grenade') {
+        if (p.y < 0.14) {
+          p.y = 0.14; p.vy = Math.abs(p.vy) > 2.2 ? -p.vy * 0.38 : 0;
+          p.vx *= 0.72; p.vz *= 0.72;
+          if (p.vy === 0) { p.vx *= 0.9; p.vz *= 0.9; }
+        }
+        if (p.fuse <= 0) boom = true;
+      } else {
+        if (p.y < 0.15) boom = true;
+        if (!boom) {
+          const A = NC.queryAABBs ? NC.queryAABBs(p.x - 0.4, p.z - 0.4, p.x + 0.4, p.z + 0.4) : W().aabbs;
+          for (let k = 0; k < A.length && !boom; k++) {
+            const a = A[k];
+            if (p.y > a.h) continue;
+            if (a.poly ? NC.polyHit(a, p.x, p.z, 0.1) : (p.x > a.x0 && p.x < a.x1 && p.z > a.z0 && p.z < a.z1)) boom = true;
+          }
+        }
+        if (!boom) for (let k = 0; k < G.peds.length && !boom; k++) {
+          const q = G.peds[k];
+          if (q.dead || (q.homie && p.owner === 'player') || (p.owner === 'army' && (q.mil || q.isCop))) continue;
+          if (Math.hypot(q.x - p.x, q.z - p.z) < 0.95 && p.y > q.mesh.position.y - 0.2 && p.y < q.mesh.position.y + 2.1) boom = true;
+        }
+        if (!boom) for (let k = 0; k < G.vehicles.length && !boom; k++) {
+          const v = G.vehicles[k];
+          if (v.dead || (v === player.car && p.owner !== 'army') || (p.owner === 'army' && v.driver === 'army')) continue;
+          if (Math.hypot(v.x - p.x, v.z - p.z) < (v.spec.tank ? 3.4 : 2.0) && p.y < 2.7) boom = true;
+        }
+        if (!boom && p.owner !== 'player' && p.y > player.y - 0.3 && p.y < player.y + 2.1) {
+          if (player.car ? Math.hypot(player.car.x - p.x, player.car.z - p.z) < 2.6 : Math.hypot(player.x - p.x, player.z - p.z) < 0.9) boom = true;
+        }
+        if (p.fuse <= 0 || p.life <= 0) boom = true;
+      }
+      const B = NC.BOUNDS;
+      if (p.x < B.x0 - 20 || p.x > B.x1 + 20 || p.z < B.z0 - 20 || p.z > B.z1 + 20) boom = true;
+      if (p.kind !== 'grenade' && Math.random() < 0.65) NC.particles.smoke(ox, oy, oz, 0.45);
+      if (boom) {
+        scene.remove(p.mesh); G.proj.splice(i, 1);
+        const opt = p.kind === 'grenade'
+          ? { rad: 9, dmgPed: 220, dmgVeh: 260, dmgPlayer: 42, owner: p.owner }
+          : p.kind === 'shell'
+            ? { rad: 9.5, dmgPed: 280, dmgVeh: 360, dmgPlayer: 46, owner: p.owner }
+            : p.owner === 'player'
+              ? { rad: 8.5, dmgPed: 260, dmgVeh: 320, dmgPlayer: 45, owner: 'player' }
+              : { rad: 8, dmgPed: 170, dmgVeh: 180, dmgPlayer: 40, owner: 'army' };
+        explodeAt(p.x, p.y, p.z, opt);
+      } else {
+        p.mesh.position.set(p.x, p.y, p.z);
+        if (p.kind === 'grenade') p.mesh.rotation.x += dt * 8;
+        else p.mesh.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz);
+      }
+    }
+  }
+
   function scarePeds(x, z, r) {
     const r2 = r * r;
     for (const p of G.peds) {
@@ -892,18 +1186,38 @@
     }
   }
 
-  function copShoot(x, y, z, spread) {
+  function copShoot(x, y, z, spread, dmg) {
     const tx = player.x + NC.rand(-1, 1), tz = player.z + NC.rand(-1, 1);
     const ty = player.car ? 1.1 : player.y + 1.1;
     let dx = tx - x, dy = ty - y, dz = tz - z;
     const d = Math.hypot(dx, dz) || 1;
-    const a = Math.atan2(dx, dz) + NC.rand(-spread, spread);
+    const a = Math.atan2(dx, dz) + NC.rand(-(spread || 0.11), spread || 0.11);
     const sp = 72;
-    G.bullets.push({ x, y, z, vx: Math.sin(a) * sp, vy: (dy / d) * sp * 0.45, vz: Math.cos(a) * sp, life: 1.3, owner: 'cop', dmg: 7 });
+    G.bullets.push({ x, y, z, vx: Math.sin(a) * sp, vy: (dy / d) * sp * 0.45, vz: Math.cos(a) * sp, life: 1.3, owner: 'cop', dmg: dmg || 7 });
     NC.particles.muzzle(x, y, z);
     NC.audio.shot(0.55, 0.85);
   }
   G.copShoot = copShoot;
+  // 军队火箭筒兵
+  G.enemyRocket = function (ped, sx, sy, sz) {
+    const tx = player.car ? player.car.x : player.x, ty = player.car ? 1.0 : player.y + 1.1, tz = player.car ? player.car.z : player.z;
+    let dx = tx - sx, dy = ty - sy, dz = tz - sz;
+    const L = Math.hypot(dx, dy, dz) || 1;
+    spawnProj('rocket', 'army', sx, sy, sz, dx / L * 34, dy / L * 34, dz / L * 34, 4.5);
+    NC.particles.muzzle(sx, sy, sz, dx / L, dz / L);
+    NC.audio.shot(1.5, 0.5);
+  };
+  // 小弟开火
+  G.homieShoot = function (ped, sx, sy, sz, foe) {
+    const tx = foe.x + NC.rand(-0.8, 0.8), ty = foe.mesh.position.y + 1.2, tz = foe.z + NC.rand(-0.8, 0.8);
+    let dx = tx - sx, dy = ty - sy, dz = tz - sz;
+    const L = Math.hypot(dx, dy, dz) || 1;
+    const sp = 145, spread = 0.045;
+    const a = Math.atan2(dx, dz) + NC.rand(-spread, spread);
+    G.bullets.push({ x: sx, y: sy, z: sz, vx: Math.sin(a) * sp, vy: dy / L * sp, vz: Math.cos(a) * sp, life: 0.85, owner: 'homie', dmg: 22 });
+    NC.particles.muzzle(sx, sy, sz, dx / L, dz / L);
+    NC.audio.shot(0.5, 1.25);
+  };
 
   function damagePlayer(amount, sx, sz, force) {
     if (G.state !== 'play' || G.dialogOpen) return;
@@ -948,6 +1262,7 @@
     if (player.ch) player.ch.play('idle', { fade: 0 }); else NC.poseHuman(player.mesh, 0, 0, {});
     cam.yaw = sp.angle - 0.6; cam.pitch = 0.22; cam.manualT = 0; cam.kickP = 0; cam.kickY = 0;
     player.reloadT = 0; player.shootAnimT = 0; player.jumpAnimT = 0; player.bloom = 0; player.gunKick = 0;
+    for (const pr of G.proj) scene.remove(pr.mesh); G.proj = [];
     G.wanted = 0; G.heat = 0; clearPolice();
     G.state = 'play';
     $('wasted').classList.add('hidden');
@@ -976,10 +1291,10 @@
     player.mesh = m; player.ch = ch;
     if (ch) ch.play('idle', { fade: 0 });
   }
+  function hasWeapon(k) { return k === 'fist' || k === 'pistol' || !!(player.owned && player.owned[k]); }
   function selectWeapon(k) {
     if (!WEAPONS[k]) return;
-    if (k === 'smg' && !player.owned.smg) { notify('尚未拥有冲锋枪 · 可前往武装国度购买', '#ffd166'); return; }
-    if (k === 'shotgun' && !player.owned.shotgun) { notify('尚未拥有霰弹枪 · 可前往武装国度购买', '#ffd166'); return; }
+    if (!hasWeapon(k)) { const nm = WEAPONS[k].name; notify('尚未拥有' + nm + ' · 可前往武装国度购买', '#ffd166'); return; }
     if (player.weapon === k) return;
     player.weapon = k; player.cfg.gun = k !== 'fist';
     player.reloadT = 0; player.shootAnimT = 0; player.bloom = 0; player.gunKick = 0; player.punchT = 0;
@@ -989,12 +1304,13 @@
     updateWheel();
   }
   function cycleWeapon(dir) {
+    const n = WKEYS.length;
     let i = WKEYS.indexOf(player.weapon);
-    for (let n = 0; n < 4; n++) {
-      i = (i + dir + 4) % 4;
-      const k = WKEYS[i];
-      if ((k === 'smg' && !player.owned.smg) || (k === 'shotgun' && !player.owned.shotgun)) continue;
-      selectWeapon(k); return;
+    for (let k = 0; k < n; k++) {
+      i = (i + dir + n) % n;
+      const key = WKEYS[i];
+      if (!hasWeapon(key)) continue;
+      selectWeapon(key); return;
     }
   }
   function updateWheel() {
@@ -1003,7 +1319,7 @@
     for (let i = 0; i < slots.length; i++) {
       const k = slots[i].getAttribute('data-k');
       if (!k) continue;
-      const owned = k === 'fist' || k === 'pistol' || (k === 'smg' ? player.owned.smg : player.owned.shotgun);
+      const owned = hasWeapon(k);
       slots[i].classList.toggle('sel', k === player.weapon);
       slots[i].style.opacity = owned ? 1 : 0.36;
       const wa = slots[i].querySelector('.wa');
@@ -1120,6 +1436,10 @@
         { t: '霰弹枪 + 24 发', d: '近距离一发入魂', p: 700, ok: !player.owned.shotgun, fn: () => { player.owned.shotgun = true; player.mag.shotgun = 6; player.ammo.shotgun = 18; selectWeapon('shotgun'); } },
         { t: '冲锋枪弹药 ×60', d: '', p: 90, ok: player.owned.smg && player.ammo.smg < 180, fn: () => { player.ammo.smg = Math.min(180, player.ammo.smg + 60); } },
         { t: '霰弹 ×12', d: '', p: 80, ok: player.owned.shotgun && player.ammo.shotgun < 60, fn: () => { player.ammo.shotgun = Math.min(60, player.ammo.shotgun + 12); } },
+        { t: '火箭筒 + 2 发', d: 'RPG · 范围爆炸 · 一发掀翻车队', p: 1500, ok: !player.owned.rpg, fn: () => { player.owned.rpg = true; player.mag.rpg = 1; player.ammo.rpg = 1; selectWeapon('rpg'); } },
+        { t: '火箭弹 ×2', d: '高爆战斗部', p: 140, ok: player.owned.rpg && player.ammo.rpg < 10, fn: () => { player.ammo.rpg = Math.min(10, player.ammo.rpg + 2); } },
+        { t: '手榴弹 ×3', d: '延时 2.2 秒 · 范围杀伤', p: 180, ok: player.mag.grenade + player.ammo.grenade === 0, fn: () => { player.owned.grenade = true; player.mag.grenade = 3; } },
+        { t: '手榴弹 ×5', d: '', p: 260, ok: player.owned.grenade && player.ammo.grenade < 12, fn: () => { player.ammo.grenade = Math.min(12, player.ammo.grenade + 5); } },
       ];
     } else if (s.kind === 'store' || s.kind === 'noodle' || s.kind === 'bar' || s.kind === 'netcafe' || s.kind === 'lobby') {
       // 可进入店铺：吃喝 / 休息回血
@@ -1188,6 +1508,7 @@
     $('phoneWanted').textContent = G.wanted > 0 ? '★'.repeat(G.wanted) : '无';
     $('phoneCash').textContent = '$' + player.money.toLocaleString('en-US');
     $('phoneWeapon').textContent = WEAPONS[player.weapon].name + (player.weapon === 'fist' ? '' : ' · ' + player.mag[player.weapon] + '/' + player.ammo[player.weapon]);
+    if ($('phoneHomies')) $('phoneHomies').textContent = G.peds.filter(p => p.homie && !p.dead).length + ' / 4';
     $('phoneRadio').textContent = G.radio > 0 ? RADIO_NAMES[G.radio] : '关闭';
     if (NC.Story && $('phoneChapter')) {
       const si = NC.Story.info();
@@ -1261,11 +1582,12 @@
         if (d < bd) { bd = d; best = v; }
       }
       if (!best) { notify('附近没有可上的车', '#ffd166'); return; }
-      if (best.driver === 'traffic' || best.driver === 'police') {
+      if (best.driver === 'traffic' || best.driver === 'police' || best.driver === 'army') {
+        const wasArmy = best.driver === 'army' || !!best.spec.tank;
         spawnFleePed(best.x + Math.cos(best.angle) * 2.4, best.z - Math.sin(best.angle) * 2.4);
         best.driver = 'player'; best.ai = null;
-        addWanted(1);
-        notify('抢车成功 · 通缉 +1', '#ff8b6b');
+        addWanted(wasArmy ? 2 : 1);
+        notify(best.spec.tank ? '抢下主战坦克！左键开炮 · 通缉 +2' : (wasArmy ? '抢下军用车辆 · 通缉 +2' : '抢车成功 · 通缉 +1'), '#ff8b6b');
         NC.audio.pickup();
       } else {
         notify('上车 · ' + best.spec.name, '#9fe8ff');
@@ -1302,26 +1624,26 @@
   // ============================================================ 通缉
   function addWanted(n) {
     if (G.state !== 'play') return;
-    G.wanted = Math.min(5, G.wanted + n);
+    G.wanted = Math.min(WANTED_MAX, G.wanted + n);
     G.heat = Math.max(G.heat, 10 + G.wanted * 3);
   }
   G.addWanted = addWanted;
 
   function clearPolice() {
     for (const v of G.vehicles) {
-      if (!v.dead && v.driver === 'police') { v.ai = { mode: 'leave', t: 0 }; v.copOut = false; }
+      if (!v.dead && (v.driver === 'police' || v.driver === 'army')) { v.ai = { mode: 'leave', t: 0 }; v.copOut = false; }
     }
-    for (const p of G.peds) { if (!p.dead && p.isCop) p.remove = true; }
+    for (const p of G.peds) { if (!p.dead && (p.isCop || p.mil)) p.remove = true; }
   }
 
   function updateWanted(dt) {
     if (G.wanted <= 0) return;
     let near = false;
     for (const v of G.vehicles) {
-      if (v.dead || v.driver !== 'police' || !v.ai || v.ai.mode === 'leave') continue;
+      if (v.dead || (v.driver !== 'police' && v.driver !== 'army') || !v.ai || v.ai.mode === 'leave') continue;
       if (Math.hypot(v.x - G.focusX(), v.z - G.focusZ()) < 75) { near = true; break; }
     }
-    if (!near) for (const p of G.peds) { if (!p.dead && p.isCop && Math.hypot(p.x - player.x, p.z - player.z) < 55) { near = true; break; } }
+    if (!near) for (const p of G.peds) { if (!p.dead && (p.isCop || p.mil) && Math.hypot(p.x - player.x, p.z - player.z) < 55) { near = true; break; } }
     G.copNear = near;
     if (near) G.heat = Math.max(G.heat, 5);
     else {
@@ -1330,12 +1652,23 @@
         G.wanted--;
         G.heat = G.wanted > 0 ? 13 : 0;
         notify(G.wanted > 0 ? '通缉等级下降 · 剩余 ' + G.wanted + ' 星' : '已甩掉警察', '#8be9ff');
+        if (G.wanted < 6) clearArmy();
         if (G.wanted === 0) clearPolice();
       }
     }
+    const cfg = wantedCfg();
     const active = G.vehicles.filter(v => !v.dead && v.driver === 'police' && v.ai && (v.ai.mode === 'chase' || v.ai.mode === 'parked')).length;
     G.policeTimer -= dt;
-    if (active < G.wanted && G.policeTimer <= 0) G.policeTimer = spawnPolice() ? 2.4 : 0.8;
+    if (active < cfg.cars && G.policeTimer <= 0) G.policeTimer = spawnPolice() ? 2.4 : 0.8;
+    if (cfg.army) {
+      const tanks = G.vehicles.filter(v => !v.dead && v.driver === 'army' && v.type === 'tank' && v.ai && v.ai.mode !== 'leave').length;
+      const apcs = G.vehicles.filter(v => !v.dead && v.driver === 'army' && v.type === 'apc' && v.ai && v.ai.mode !== 'leave').length;
+      G.armyTimer -= dt;
+      if (G.armyTimer <= 0) {
+        if (tanks < 1) { if (spawnArmy('tank')) G.armyTimer = 9; }
+        else if (apcs < 2) { if (spawnArmy('apc')) G.armyTimer = 7; }
+      }
+    }
   }
 
   // ============================================================ 车辆 AI / 更新
@@ -1455,8 +1788,65 @@
     if (player.onFoot && dist < 36 && !v.copOut) {
       ai.shootT -= dt;
       if (ai.shootT <= 0) {
+        const cfg = wantedCfg();
+        ai.shootT = NC.rand(cfg.fire[0], cfg.fire[1]);
+        copShoot(v.x + Math.sin(v.angle) * 1.4, 1.55, v.z + Math.cos(v.angle) * 1.4, cfg.spread, cfg.dmg);
+      }
+    }
+  }
+
+  // 军队载具 AI：坦克推进/炮击、装甲运兵车放兵+机枪
+  function updateArmyVehicle(v, dt) {
+    const ai = v.ai;
+    if (ai.mode === 'leave') {
+      ai.t += dt; v.handbrake = false; v.reverse = false; v.throttle = 1; v.brake = 0; v.steerInput = 0;
+      if (ai.t > 12) v.removeMe = true;
+      return;
+    }
+    const tx = G.focusX(), tz = G.focusZ();
+    const dx = tx - v.x, dz = tz - v.z, dist = Math.hypot(dx, dz) || 1;
+    const diff = NC.wrap(Math.atan2(dx, dz) - v.angle);
+    v.steerInput = NC.clamp(diff * 2.2, -1, 1);
+    v.reverse = false;
+    const stopD = v.type === 'tank' ? 52 : 42;
+    let want = 0;
+    if (dist > stopD) want = Math.abs(diff) > 0.9 ? 4 : v.spec.vmax * 0.9;
+    if (want === 0) { v.throttle = 0; v.brake = 0; v.handbrake = true; }
+    else { v.handbrake = false; v.throttle = v.speed < want ? 1 : 0; v.brake = v.speed > want + 2 ? 0.6 : 0; }
+    if (ai.reverseT > 0) {
+      ai.reverseT -= dt; v.reverse = true; v.handbrake = false; v.throttle = 0; v.brake = 1; v.steerInput = -v.steerInput;
+    } else if (Math.abs(v.speed) < 0.8 && want > 0) {
+      ai.stuckT += dt;
+      if (ai.stuckT > 1.6) { ai.stuckT = 0; ai.reverseT = 1.4; }
+    } else ai.stuckT = 0;
+    const u = v.mesh.userData;
+    if (u.turret) {
+      const aimYaw = Math.atan2(dx, dz) - v.angle;
+      u.turret.rotation.y = NC.angleTo(u.turret.rotation.y, aimYaw, dt * 3.2);
+      if (u.barrel) u.barrel.position.z = (v.type === 'tank' ? 1.5 : 0.3) - (ai.recoil || 0);
+      ai.recoil = Math.max(0, (ai.recoil || 0) - dt * 6);
+    }
+    ai.shootT -= dt;
+    if (dist < (v.type === 'tank' ? 170 : 90) && ai.shootT <= 0) {
+      let sx = v.x, sy = 2.4, sz = v.z;
+      if (u.turret && u.muzzle) { const m = new THREE.Vector3().copy(u.muzzle); u.turret.localToWorld(m); sx = m.x; sy = m.y; sz = m.z; }
+      if (v.type === 'tank') {
+        ai.shootT = NC.rand(3.6, 4.8);
+        const ddx = tx - sx, ddy = 1.1 - sy, ddz = tz - sz;
+        spawnShell('army', sx, sy, sz, ddx, ddy + Math.hypot(ddx, ddz) * 0.025, ddz, 62);
+        ai.recoil = 0.7;
+      } else {
+        if (!ai.dropped) {
+          ai.dropped = true;
+          for (let i = 0; i < 3; i++) {
+            const a = v.angle + (i - 1) * 0.8, mx = v.x + Math.cos(a) * 3.4, mz = v.z - Math.sin(a) * 3.4;
+            if (NC.hitAABB(mx, mz, 0.5) || NC.inWater(mx, mz)) continue;
+            spawnMil(mx, mz, i === 0 && Math.random() < 0.6);
+          }
+          notify('军队下车！装甲运兵车放下士兵', '#ff8b6b');
+        }
         ai.shootT = NC.rand(0.9, 1.4);
-        copShoot(v.x + Math.sin(v.angle) * 1.4, 1.55, v.z + Math.cos(v.angle) * 1.4, 0.1);
+        copShoot(sx, sy, sz, 0.09, 8);
       }
     }
   }
@@ -1474,6 +1864,7 @@
           p.kill(v.vx * 0.45 + NC.rand(-1.2, 1.2), v.vz * 0.45 + NC.rand(-1.2, 1.2));
           NC.particles.sparks(p.x, 0.8, p.z, 5);
           if (v.driver === 'player') {
+            p.byPlayer = true;
             if (G.pedCd <= 0) { addWanted(1); G.pedCd = 0.6; notify('撞倒行人 · 通缉 +1', '#ff8b6b'); }
             G.shake = Math.max(G.shake, 4); NC.audio.crash(0.5); v.vx *= 0.93; v.vz *= 0.93;
           } else if (v.driver === 'police' || v.driver === 'traffic') { v.vx *= 0.9; v.vz *= 0.9; }
@@ -1495,6 +1886,22 @@
         const d2 = dx * dx + dz * dz;
         if (d2 > 9 || d2 < 1e-6) continue;
         const d = Math.sqrt(d2), nx = dx / d, nz = dz / d, pen = (3.0 - d) * 0.5;
+        // 坦克碾压普通车辆
+        const aT = !!a.spec.tank, bT = !!b.spec.tank;
+        if ((aT || bT) && !(aT && bT)) {
+          const tank = aT ? a : b, other = aT ? b : a, sgn = aT ? 1 : -1;
+          if (d < 6.0) {
+            other.vx += nx * sgn * 10; other.vz += nz * sgn * 10;
+            if (G.time >= (other._crushCd || 0)) {
+              other._crushCd = G.time + 0.4;
+              other.damage(Math.abs(tank.speed) * 7 + 22);
+              NC.particles.sparks(other.x, 0.8, other.z, 8);
+              NC.audio.crash(0.7);
+            }
+            tank.vx *= 0.97; tank.vz *= 0.97;
+            continue;
+          }
+        }
         a.x -= nx * pen; a.z -= nz * pen; b.x += nx * pen; b.z += nz * pen;
         const vn = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
         if (vn < 0) {
@@ -1531,6 +1938,7 @@
       }
       if (v.driver === 'traffic') updateTraffic(v, dt);
       else if (v.driver === 'police') updatePolice(v, dt);
+      else if (v.driver === 'army') updateArmyVehicle(v, dt);
       if (v.removeMe && v.driver !== 'player') { removeVehicle(v); continue; }
       if (v.driver === 'police' && v.ai && v.ai.mode !== 'leave' && v.mesh.userData.lightBar) {
         v.sirenT += dt;
@@ -1588,9 +1996,14 @@
     for (let i = G.peds.length - 1; i >= 0; i--) {
       const p = G.peds[i];
       p.update(dt);
+      if (p.dead && p.byPlayer && !p._dropped) {
+        p._dropped = true;
+        dropCash(p.x, p.z, cashDropValue(p));
+      }
+      if (p.dead && p.homie && !p._deadNote) { p._deadNote = true; notify('小弟倒下了！', '#ff8b6b'); }
       if (p.remove) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
       if (p.dead && p.deadT > 14) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
-      if (!p.dead && !p.isCop && !p.gang && !p.story) {
+      if (!p.dead && !p.isCop && !p.gang && !p.story && !p.homie && !p.mil) {
         const dx = p.x - G.focusX(), dz = p.z - G.focusZ();
         if (dx * dx + dz * dz > 240 * 240) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
       }
@@ -1640,6 +2053,7 @@
             const mult = zone === 'head' ? 2.6 : zone === 'legs' ? 0.72 : 1;
             const hv = Math.hypot(b.vx, b.vz) || 1;
             let killed;
+            p.byPlayer = true;
             if (p.hit) killed = p.hit(b.dmg * mult, b.vx / hv, b.vz / hv, zone);
             else { p.kill(b.vx * 0.1, b.vz * 0.1); killed = true; }
             NC.particles.blood(b.x, b.y, b.z, zone === 'head' ? 11 : 5);
@@ -1647,10 +2061,16 @@
             NC.audio.hit(zone === 'head');
             if (killed) {
               if (p.gang) notify(zone === 'head' ? '爆头击倒九码头打手' : '击倒九码头打手', '#ffd166');
-              else if (!p.isCop) {
+              else if (!p.isCop && !p.mil) {
                 if (G.pedCd <= 0) { addWanted(1); G.pedCd = 0.5; notify(zone === 'head' ? '爆头击杀平民 · 通缉 +1' : '击杀平民 · 通缉 +1', '#ff8b6b'); }
-              } else notify(zone === 'head' ? '爆头击倒警察' : '击倒警察', '#ffd166');
+              } else notify(zone === 'head' ? '爆头击倒' + (p.mil ? '士兵' : '警察') : '击倒' + (p.mil ? '士兵' : '警察'), '#ffd166');
             }
+          } else if (b.owner === 'homie') {
+            if (!(p.isCop || p.gang || p.mil)) continue;
+            const hv = Math.hypot(b.vx, b.vz) || 1;
+            const killed = p.hit ? p.hit(b.dmg, b.vx / hv, b.vz / hv, zone) : (p.kill(b.vx * 0.1, b.vz * 0.1), true);
+            NC.particles.blood(b.x, b.y, b.z, 5);
+            if (killed) notify('小弟击倒敌人', '#7dffb2');
           }
           dead = true; break;
         }
@@ -1659,31 +2079,43 @@
         for (const v of G.vehicles) {
           if (v.dead) continue;
           if (b.owner === 'player' && v.driver === 'player') continue;
+          if (b.owner === 'homie' && !(v.driver === 'police' || v.driver === 'army')) continue;
           const dx = b.x - v.x, dz = b.z - v.z;
-          if (dx * dx + dz * dz < 2.9 && b.y < 1.9) {
+          if (dx * dx + dz * dz < (v.spec.tank ? 12 : 2.9) && b.y < (v.spec.tank ? 3.2 : 1.9)) {
             NC.particles.impact(b.x, b.y, b.z, -b.vx * 0.02, 0.4, -b.vz * 0.02, [1, 0.8, 0.45]);
             if (b.owner === 'player') hitMark(false, false);
-            v.damage(b.dmg * 0.42);
+            v.damage(b.dmg * (v.spec.tank ? 0.08 : 0.42));
             if (b.owner === 'player') {
               if (v.driver === 'traffic') { spawnFleePed(v.x + Math.cos(v.angle) * 2.4, v.z - Math.sin(v.angle) * 2.4); v.driver = 'none'; v.ai = null; }
-              if (G.pedCd <= 0 && v.driver !== 'police') { addWanted(1); G.pedCd = 0.8; notify('枪击车辆 · 通缉 +1', '#ff8b6b'); }
+              if (G.pedCd <= 0 && v.driver !== 'police' && v.driver !== 'army') { addWanted(1); G.pedCd = 0.8; notify('枪击车辆 · 通缉 +1', '#ff8b6b'); }
             }
             dead = true; break;
           }
         }
         if (dead) break;
-        // 警察子弹打玩家
+        // 警察 / 军队子弹打玩家与小弟
         if (b.owner === 'cop') {
-          if (player.car) {
-            const c = player.car; const dx = b.x - c.x, dz = b.z - c.z;
-            if (dx * dx + dz * dz < 2.6 && b.y < 1.8) { c.damage(b.dmg * 0.55); NC.particles.impact(b.x, b.y, b.z, 0, 0.4, 0, [1, 0.6, 0.4]); dead = true; }
-          } else {
+          if (!player.car) {
             const dx = b.x - player.x, dz = b.z - player.z;
             if (dx * dx + dz * dz < 0.5 && b.y > player.y - 0.1 && b.y < player.y + 2.0) {
               NC.particles.impact(b.x, b.y, b.z, 0, 0.4, 0, [1, 0.45, 0.35]);
               damagePlayer(b.dmg, b.x, b.z, false);
               dead = true;
             }
+          }
+          if (!dead) for (let k = 0; k < G.peds.length; k++) {
+            const p = G.peds[k];
+            if (!p.homie || p.dead) continue;
+            const dx = b.x - p.x, dz = b.z - p.z;
+            if (dx * dx + dz * dz < 0.36 && b.y > p.mesh.position.y && b.y < p.mesh.position.y + 1.95) {
+              p.hit(b.dmg, b.vx / 72, b.vz / 72, 'body');
+              NC.particles.blood(b.x, b.y, b.z, 4);
+              dead = true; break;
+            }
+          }
+          if (!dead && player.car) {
+            const c = player.car; const dx = b.x - c.x, dz = b.z - c.z;
+            if (dx * dx + dz * dz < (c.spec.tank ? 12 : 2.6) && b.y < (c.spec.tank ? 3.2 : 1.8)) { c.damage(b.dmg * (c.spec.tank ? 0.05 : 0.55)); NC.particles.impact(b.x, b.y, b.z, 0, 0.4, 0, [1, 0.6, 0.4]); dead = true; }
           }
         }
         if (dead) break;
@@ -1701,21 +2133,24 @@
   function updatePickups(dt) {
     const fx = G.focusX(), fz = G.focusZ();
     const r = player.car ? 3.4 : 2.1;
-    for (const p of G.pickups) {
+    for (let i = G.pickups.length - 1; i >= 0; i--) {
+      const p = G.pickups[i];
       if (p.taken) {
         p.respawnT -= dt;
         if (p.respawnT <= 0) { p.taken = false; p.mesh.visible = true; }
         continue;
       }
+      if (p.temp) { p.life -= dt; if (p.life <= 0) { scene.remove(p.mesh); G.pickups.splice(i, 1); continue; } }
       p.mesh.rotation.y += dt * 2.2;
       p.mesh.position.y = 1.05 + Math.sin(G.time * 3 + p.x * 0.3) * 0.16;
       const dx = fx - p.x, dz = fz - p.z;
       if (dx * dx + dz * dz < r * r) {
-        p.taken = true; p.mesh.visible = false; p.respawnT = 40;
         player.money += p.val;
         notify('拾取现金 +$' + p.val, '#7dffb2');
         NC.audio.cash();
         NC.particles.ring(p.x, 1.3, p.z, 0.35, 1, 0.6, 12);
+        if (p.temp) { scene.remove(p.mesh); G.pickups.splice(i, 1); continue; }
+        p.taken = true; p.mesh.visible = false; p.respawnT = 40;
       }
     }
   }
@@ -2039,6 +2474,13 @@
       mctx.fillStyle = (Math.floor(G.time * 5) % 2) ? '#ff4455' : '#4488ff';
       mctx.beginPath(); mctx.arc(q[0], q[1], 3, 0, 7); mctx.fill();
     }
+    for (const v of G.vehicles) {
+      if (v.dead || v.driver !== 'army') continue;
+      const q = w2s(v.x, v.z);
+      if (q[0] < -6 || q[0] > S + 6 || q[1] < -6 || q[1] > S + 6) continue;
+      mctx.fillStyle = '#ff2d4d'; mctx.fillRect(q[0] - 3.5, q[1] - 3.5, 7, 7);
+      mctx.strokeStyle = '#ffffff'; mctx.lineWidth = 1; mctx.strokeRect(q[0] - 3.5, q[1] - 3.5, 7, 7);
+    }
     // 开局赠送的摩托车（步行时在图上标出来）
     for (const v of G.vehicles) {
       if (!v.gift || v.dead || v === player.car) continue;
@@ -2049,6 +2491,8 @@
     }
     for (const pd of G.peds) { if (!pd.dead && pd.isCop) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff8844'; mctx.fillRect(q[0] - 2, q[1] - 2, 4, 4); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.gang) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff2d4d'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
+    for (const pd of G.peds) { if (!pd.dead && pd.mil) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#e83a2a'; mctx.fillRect(q[0] - 3, q[1] - 3, 6, 6); mctx.strokeStyle = '#fff'; mctx.lineWidth = 0.8; mctx.strokeRect(q[0] - 3, q[1] - 3, 6, 6); } } }
+    for (const pd of G.peds) { if (!pd.dead && pd.homie) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#7dffb2'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); mctx.strokeStyle = '#0b2018'; mctx.lineWidth = 1; mctx.strokeRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
     // 玩家箭头
     const q = w2s(fx, fz);
     const a = player.car ? player.car.angle : player.angle;
@@ -2125,7 +2569,7 @@
   function updateHud() {
     $('money').textContent = player.money.toLocaleString('en-US');
     const stEls = $('stars').children;
-    for (let i = 0; i < 5; i++) stEls[i].className = i < G.wanted ? 'on' : '';
+    for (let i = 0; i < WANTED_MAX; i++) stEls[i].className = i < G.wanted ? 'on' : '';
     const hp = Math.max(0, Math.ceil(player.hp));
     $('hpFill').style.width = hp + '%';
     $('hpNum').textContent = hp;
@@ -2363,6 +2807,9 @@
     else if (code === 'Digit2') selectWeapon('pistol');
     else if (code === 'Digit3') selectWeapon('smg');
     else if (code === 'Digit4') selectWeapon('shotgun');
+    else if (code === 'Digit5') selectWeapon('rpg');
+    else if (code === 'Digit6') selectWeapon('grenade');
+    else if (code === 'KeyH') recruitHomie();
     else if (code === 'KeyQ') cycleWeapon(-1);
     else if (code === 'KeyE') {
       if (insideCell) insideInteract(insideCell);
@@ -2436,6 +2883,7 @@
     }
     updatePeds(dt);
     updateBullets(dt);
+    updateProjectiles(dt);
     updatePickups(dt);
     if (!insideCell) updateMission(dt);   // 室内暂停差事计时
     if (NC.Story) NC.Story.update(dt);
@@ -2476,7 +2924,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

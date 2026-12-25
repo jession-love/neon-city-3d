@@ -379,7 +379,23 @@
     const gripM = mat('#1b1c21', { roughness: 0.85 });
     const wood = mat('#6b4426', { roughness: 0.7 });
     let muzzleY = -0.24;
-    if (kind === 'smg') {
+    if (kind === 'rpg') {
+      // 火箭筒：发射筒 + 握把 + 瞄具 + 外露弹头
+      const tubeM = mat('#3d4a36', { roughness: 0.6, metalness: 0.35 });
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.92, 12), tubeM); tube.position.set(0, -0.2, 0.02); g.add(tube);
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.056, 0.16, 12), metalD); bell.position.set(0, -0.68, 0.02); g.add(bell);
+      const rear = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.075, 0.14, 12), metalD); rear.position.set(0, 0.3, 0.02); g.add(rear);
+      const war = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.26, 12), mat('#5a6b46', { roughness: 0.5, metalness: 0.3 })); war.rotation.x = Math.PI; war.position.set(0, -0.86, 0.02); g.add(war);
+      const sight = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.05), metalD); sight.position.set(0, -0.02, 0.085); g.add(sight);
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.055), gripM); grip.position.set(0, 0.02, -0.05); grip.rotation.x = -0.22; g.add(grip);
+      const grip2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.055), gripM); grip2.position.set(0, -0.3, -0.045); g.add(grip2);
+      muzzleY = -0.98;
+    } else if (kind === 'grenade') {
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), mat('#3f4d33', { roughness: 0.55, metalness: 0.35 })); body.scale.set(1, 1.18, 1); body.position.set(0, -0.05, 0.02); g.add(body);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.05, 8), metalD); cap.position.set(0, 0.04, 0.02); g.add(cap);
+      const pin = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 6, 10), metal); pin.position.set(0.03, 0.05, 0.02); pin.rotation.y = 0.6; g.add(pin);
+      muzzleY = -0.06;
+    } else if (kind === 'smg') {
       const rec = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.36, 0.068), metal); rec.position.set(0, -0.12, 0.02); g.add(rec);
       const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 8), metalD); barrel.position.set(0, -0.38, 0.02); g.add(barrel);
       const mag = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.2, 0.05), metalD); mag.position.set(0, -0.06, -0.055); mag.rotation.x = 0.16; g.add(mag);
@@ -479,6 +495,12 @@
     },
     moto: {
       name: '霓虹摩托', l: 2.25, w: 0.82, wr: 0.31, vmax: 60, acc: 34, grip: 8.4, hp: 110, axF: 0.74, axR: -0.72, moto: true, body: null,
+    },
+    tank: {
+      name: '主战坦克', l: 7.4, w: 3.5, wr: 0.68, vmax: 17, acc: 8.5, grip: 7.5, hp: 900, axF: 2.2, axR: -2.2, tank: true, body: null,
+    },
+    apc: {
+      name: '装甲运兵车', l: 6.3, w: 2.65, wr: 0.52, vmax: 32, acc: 17, grip: 8.2, hp: 420, axF: 1.9, axR: -1.9, apc: true, body: null,
     },
   };
 
@@ -800,8 +822,130 @@
     return g;
   }
 
+  // 主战坦克（军队 6★ 出动 / 可抢来驾驶）：履带 + 装甲车体 + 可旋转炮塔 + 120mm 炮管
+  function makeTank(color) {
+    const S = NC.CAR_SPECS.tank;
+    const g = new THREE.Group();
+    const paint = new THREE.MeshStandardMaterial({ color: color === undefined ? 0x55613f : color, roughness: 0.74, metalness: 0.28, envMapIntensity: 0.8 });
+    const armor2 = new THREE.MeshStandardMaterial({ color: 0x404a30, roughness: 0.8, metalness: 0.25 });
+    const trackM = new THREE.MeshStandardMaterial({ color: 0x1b1d18, roughness: 0.96, metalness: 0.08 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x3a4034, roughness: 0.6, metalness: 0.6 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x101110, roughness: 0.95 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x0c141c, roughness: 0.15, metalness: 0.7 });
+    const redM = new THREE.MeshBasicMaterial({ color: 0xc8202a, toneMapped: false });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0xfff2d0, emissiveIntensity: 2.6, roughness: 0.2 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x4a0c10, emissive: 0xff1a20, emissiveIntensity: 1.5, roughness: 0.3 });
+    const parts = [], darkParts = [], trackParts = [], steelParts = [], headParts = [], tailParts = [], redParts = [];
+    const P = (arr, geo, x, y, z, rx, ry, rz, sx, sy, sz) => arr.push(placed(geo, x, y, z, rx, ry, rz, sx, sy, sz));
+    // 履带（两侧）+ 负重轮
+    for (const sx of [-1, 1]) {
+      P(trackParts, new THREE.BoxGeometry(0.66, 1.02, 7.05), sx * 1.44, 0.64, 0);
+      P(trackParts, new THREE.BoxGeometry(0.74, 0.16, 7.25), sx * 1.44, 1.17, 0);
+      for (let i = 0; i < 6; i++) P(darkParts, new THREE.CylinderGeometry(0.36, 0.36, 0.7, 14), sx * 1.44, 0.48, -2.75 + i * 1.1, 0, 0, Math.PI / 2);
+      P(darkParts, new THREE.CylinderGeometry(0.42, 0.42, 0.7, 14), sx * 1.44, 0.84, 3.05, 0, 0, Math.PI / 2);
+      P(darkParts, new THREE.CylinderGeometry(0.42, 0.42, 0.7, 14), sx * 1.44, 0.84, -3.05, 0, 0, Math.PI / 2);
+      // 侧裙板
+      P(parts, new THREE.BoxGeometry(0.12, 0.5, 5.4), sx * 1.82, 1.36, 0);
+      P(parts, new THREE.BoxGeometry(0.1, 0.3, 1.2), sx * 1.84, 1.32, 2.1);
+    }
+    // 车体
+    P(parts, new THREE.BoxGeometry(2.55, 0.72, 6.6), 0, 1.05, 0);
+    P(parts, new THREE.BoxGeometry(3.34, 0.6, 5.9), 0, 1.6, -0.1);
+    P(parts, new THREE.BoxGeometry(3.34, 0.16, 2.0), 0, 1.5, 3.0, -0.62, 0, 0);            // 首上斜装甲
+    P(parts, new THREE.BoxGeometry(2.6, 0.5, 0.16), 0, 1.62, 3.62, 0.35, 0, 0);            // 首下
+    P(darkParts, new THREE.BoxGeometry(3.1, 0.22, 1.7), 0, 1.98, -2.0);                      // 发动机舱盖
+    for (let i = 0; i < 5; i++) P(darkParts, new THREE.BoxGeometry(0.36, 0.08, 1.3), -1.1 + i * 0.55, 2.11, -2.05);
+    for (const sx of [-1, 1]) {
+      P(parts, new THREE.BoxGeometry(0.36, 0.42, 1.3), sx * 1.86, 1.78, -0.8);             // 侧储物箱
+      P(darkParts, new THREE.BoxGeometry(0.5, 0.5, 0.5), sx * 1.86, 1.5, 0.9);
+      P(darkParts, new THREE.CylinderGeometry(0.24, 0.24, 0.9, 12), sx * 1.15, 1.95, -2.9, Math.PI / 2, 0, 0); // 尾部油桶
+      P(headParts, new THREE.CylinderGeometry(0.15, 0.15, 0.12, 12), sx * 1.28, 1.86, 2.98, Math.PI / 2, 0, 0);
+      P(tailParts, new THREE.BoxGeometry(0.3, 0.14, 0.06), sx * 1.3, 1.72, -3.32);
+      P(steelParts, new THREE.BoxGeometry(0.12, 0.2, 0.3), sx * 0.85, 0.98, 3.42);         // 拖钩
+    }
+    // 炮塔
+    const turret = new THREE.Group(); turret.position.set(0, 2.0, -0.25); g.add(turret);
+    const tp = [], td = [], ts = [];
+    const TP = (arr, geo, x, y, z, rx, ry, rz, sx, sy, sz) => arr.push(placed(geo, x, y, z, rx, ry, rz, sx, sy, sz));
+    TP(tp, new THREE.CylinderGeometry(1.22, 1.45, 0.5, 20), 0, 0.25, 0);
+    TP(tp, new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.42, 0, 0, 0, 0, 1.2, 0.56, 1.42);
+    TP(tp, new THREE.BoxGeometry(1.0, 0.46, 0.7), 0, 0.42, 1.25);                          // 炮盾
+    TP(td, new THREE.BoxGeometry(0.7, 0.06, 0.5), 0.42, 0.66, -0.35, 0, 0, 0);            // 舱盖
+    TP(tp, new THREE.CylinderGeometry(0.42, 0.46, 0.26, 14), -0.48, 0.86, -0.42);         // 车长塔
+    TP(td, new THREE.CylinderGeometry(0.3, 0.3, 0.05, 14), -0.48, 1.0, -0.42);
+    TP(ts, new THREE.BoxGeometry(0.08, 0.08, 0.9), -0.48, 1.12, 0.05);                    // 高射机枪
+    TP(ts, new THREE.CylinderGeometry(0.03, 0.03, 0.7, 8), -0.48, 1.16, 0.4, Math.PI / 2, 0, 0);
+    for (const sx of [-1, 1]) {
+      for (let k = 0; k < 2; k++) TP(td, new THREE.CylinderGeometry(0.075, 0.075, 0.32, 8), sx * (1.25 + k * 0.2), 0.42, 0.5 - k * 0.15, 0.5, 0, sx * 0.35);
+      TP(redParts, new THREE.BoxGeometry(0.34, 0.34, 0.04), sx * 1.12, 0.36, -0.55, 0, Math.PI / 2, Math.PI / 4);
+    }
+    TP(td, new THREE.CylinderGeometry(0.025, 0.025, 2.2, 6), 0.75, 1.3, -0.85);           // 天线
+    TP(td, new THREE.BoxGeometry(0.3, 0.12, 0.08), 0.3, 0.62, 1.2);                        // 观瞄镜
+    const tm = new THREE.Mesh(mergeParts(tp), paint); tm.castShadow = true; tm.receiveShadow = true; turret.add(tm);
+    const td2 = new THREE.Mesh(mergeParts(td), armor2); td2.castShadow = true; turret.add(td2);
+    const ts2 = new THREE.Mesh(mergeParts(ts), steel); ts2.castShadow = true; turret.add(ts2);
+    // 炮管（可后坐）
+    const barrel = new THREE.Group(); barrel.position.set(0, 0.42, 1.5); turret.add(barrel);
+    const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.12, 4.5, 14), paint); b1.rotation.x = Math.PI / 2; b1.position.set(0, 0, 2.25); b1.castShadow = true; barrel.add(b1);
+    const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.42, 14), armor2); b2.rotation.x = Math.PI / 2; b2.position.set(0, 0, 4.45); barrel.add(b2);
+    const b3 = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.3, 14), armor2); b3.rotation.x = Math.PI / 2; b3.position.set(0, 0, 1.1); barrel.add(b3);
+    // 合并
+    const mk = (arr, material, shadow) => { if (!arr.length) return null; const mesh = new THREE.Mesh(mergeParts(arr), material); mesh.castShadow = shadow !== false; mesh.receiveShadow = true; g.add(mesh); return mesh; };
+    mk(parts, paint); mk(darkParts, armor2); mk(trackParts, trackM); mk(steelParts, steel); mk(headParts, headMat, false); mk(tailParts, tailMat, false); mk(redParts, redM, false);
+    const blob = NC.makeBlob(4.4, 8.6, 0.62); blob.position.set(0, 0.05, 0); g.add(blob);
+    g.userData = { spec: S, wheels: [], fronts: [], tailMats: [tailMat], headMat: headMat, paint: paint, lightBar: null, type: 'tank', blob: blob, turret: turret, barrel: barrel, muzzle: new THREE.Vector3(0, 0.42, 4.75) };
+    return g;
+  }
+
+  // 装甲运兵车（军队 6★ 运兵）：六轮装甲车 + 顶部机枪
+  function makeApc(color) {
+    const S = NC.CAR_SPECS.apc;
+    const g = new THREE.Group();
+    const paint = new THREE.MeshStandardMaterial({ color: color === undefined ? 0x4c5739 : color, roughness: 0.76, metalness: 0.26, envMapIntensity: 0.8 });
+    const armor2 = new THREE.MeshStandardMaterial({ color: 0x39422c, roughness: 0.82, metalness: 0.22 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x101110, roughness: 0.95 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x0c141c, roughness: 0.15, metalness: 0.7 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x343a30, roughness: 0.6, metalness: 0.6 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0xfff2d0, emissiveIntensity: 2.6, roughness: 0.2 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x4a0c10, emissive: 0xff1a20, emissiveIntensity: 1.5, roughness: 0.3 });
+    const parts = [], darkParts = [], steelParts = [], headParts = [], tailParts = [];
+    const P = (arr, geo, x, y, z, rx, ry, rz, sx, sy, sz) => arr.push(placed(geo, x, y, z, rx, ry, rz, sx, sy, sz));
+    // 车体
+    P(parts, new THREE.BoxGeometry(2.35, 1.25, 5.4), 0, 1.28, 0);
+    P(parts, new THREE.BoxGeometry(2.35, 0.18, 1.6), 0, 1.5, 3.15, -0.78, 0, 0);
+    P(parts, new THREE.BoxGeometry(2.2, 0.9, 0.16), 0, 1.25, -2.85, 0.3, 0, 0);
+    P(parts, new THREE.BoxGeometry(2.42, 0.14, 5.1), 0, 1.96, -0.15);
+    P(darkParts, new THREE.BoxGeometry(2.0, 0.16, 1.3), 0, 2.06, -1.3);
+    for (const sx of [-1, 1]) {
+      P(darkParts, new THREE.BoxGeometry(0.05, 0.34, 0.7), sx * 1.19, 1.56, 0.7);           // 观察窗
+      P(darkParts, new THREE.BoxGeometry(0.05, 0.3, 0.6), sx * 1.19, 1.56, -0.3);
+      P(darkParts, new THREE.BoxGeometry(0.06, 0.5, 1.1), sx * 1.2, 1.34, 1.75);            // 侧门
+      P(parts, new THREE.BoxGeometry(0.3, 0.3, 1.2), sx * 1.3, 1.12, 0.3);                  // 踏板
+      P(headParts, new THREE.CylinderGeometry(0.13, 0.13, 0.1, 10), sx * 0.86, 1.6, 2.86, Math.PI / 2, 0, 0);
+      P(tailParts, new THREE.BoxGeometry(0.26, 0.14, 0.06), sx * 1.0, 1.5, -2.92);
+      // 车轮
+      for (let i = 0; i < 3; i++) P(darkParts, new THREE.CylinderGeometry(0.52, 0.52, 0.42, 16), sx * 1.16, 0.52, -1.95 + i * 1.95, 0, 0, Math.PI / 2);
+      for (let i = 0; i < 3; i++) P(steelParts, new THREE.CylinderGeometry(0.24, 0.24, 0.46, 10), sx * 1.16, 0.52, -1.95 + i * 1.95, 0, 0, Math.PI / 2);
+    }
+    // 顶部机枪塔
+    const turret = new THREE.Group(); turret.position.set(0, 2.03, 0.35); g.add(turret);
+    const tp = [];
+    tp.push(placed(new THREE.CylinderGeometry(0.55, 0.62, 0.28, 14), 0, 0.14, 0));
+    tp.push(placed(new THREE.BoxGeometry(0.6, 0.42, 0.5), 0, 0.44, 0.15));
+    const tmesh = new THREE.Mesh(mergeParts(tp), paint); tmesh.castShadow = true; turret.add(tmesh);
+    const barrel = new THREE.Group(); barrel.position.set(0, 0.46, 0.3); turret.add(barrel);
+    const mg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.3, 8), steel); mg.rotation.x = Math.PI / 2; mg.position.set(0, 0, 0.65); barrel.add(mg);
+    const blob = NC.makeBlob(3.4, 7.4, 0.62); blob.position.set(0, 0.05, 0); g.add(blob);
+    const mk = (arr, material, shadow) => { if (!arr.length) return null; const mesh = new THREE.Mesh(mergeParts(arr), material); mesh.castShadow = shadow !== false; mesh.receiveShadow = true; g.add(mesh); return mesh; };
+    mk(parts, paint); mk(darkParts, armor2); mk(steelParts, steel); mk(headParts, headMat, false); mk(tailParts, tailMat, false);
+    g.userData = { spec: S, wheels: [], fronts: [], tailMats: [tailMat], headMat: headMat, paint: paint, lightBar: null, type: 'apc', blob: blob, turret: turret, barrel: barrel, muzzle: new THREE.Vector3(0, 0.46, 1.6) };
+    return g;
+  }
+
   NC.makeCar = function (type, color) {
     if (type === 'moto') return makeMoto(color);
+    if (type === 'tank') return makeTank(color);
+    if (type === 'apc') return makeApc(color);
     const S = NC.CAR_SPECS[type] || NC.CAR_SPECS.sedan;
     const b = S.body, hz = S.l / 2, W = S.w;
     const g = new THREE.Group();

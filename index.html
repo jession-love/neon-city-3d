@@ -17,7 +17,7 @@
   .money { font-size: 40px; font-weight: 800; letter-spacing: 0.5px; color: #7dffb2; font-family: Consolas, "Segoe UI", monospace;
     text-shadow: 0 0 18px rgba(70, 255, 160, 0.45), 0 2px 0 rgba(0,0,0,0.5); line-height: 1; }
   .money .cur { font-size: 26px; opacity: 0.8; margin-right: 2px; }
-  .stars { display: flex; gap: 3px; font-size: 22px; line-height: 1; }
+  .stars { display: flex; gap: 2px; font-size: 19px; line-height: 1; }
   .stars span { color: rgba(255,255,255,0.16); text-shadow: 0 1px 2px rgba(0,0,0,0.6); transition: color 0.2s, transform 0.2s; }
   .stars span.on { color: #ffd84a; text-shadow: 0 0 12px rgba(255, 200, 50, 0.8); }
   .hp { display: flex; align-items: center; gap: 8px; background: rgba(8, 11, 20, 0.62); border: 1px solid rgba(255,255,255,0.1);
@@ -265,6 +265,8 @@
   <div class="wslot" data-k="pistol"><div class="wk">2</div><div class="wn">手枪</div><div class="wa">48 发</div></div>
   <div class="wslot" data-k="smg"><div class="wk">3</div><div class="wn">冲锋枪</div><div class="wa">未拥有</div></div>
   <div class="wslot" data-k="shotgun"><div class="wk">4</div><div class="wn">霰弹枪</div><div class="wa">未拥有</div></div>
+  <div class="wslot" data-k="rpg"><div class="wk">5</div><div class="wn">火箭筒</div><div class="wa">未拥有</div></div>
+  <div class="wslot" data-k="grenade"><div class="wk">6</div><div class="wn">手榴弹</div><div class="wa">未拥有</div></div>
 </div>
 
 <div id="shop" class="hidden"><div class="panel" id="shopPanel"></div></div>
@@ -276,6 +278,7 @@
   <div class="prow"><span>通缉等级</span><b id="phoneWanted">无</b></div>
   <div class="prow"><span>现金</span><b id="phoneCash">$0</b></div>
   <div class="prow"><span>武器</span><b id="phoneWeapon">手枪</b></div>
+  <div class="prow"><span>小弟</span><b id="phoneHomies">0 / 4</b></div>
   <div class="prow"><span>电台</span><b id="phoneRadio">关闭</b></div>
   <div class="prow"><span>主线</span><b id="phoneChapter">—</b></div>
   <div class="prow"><span>目标</span><b id="phoneObj" style="max-width:150px;font-size:11.5px;line-height:1.35">—</b></div>
@@ -296,8 +299,10 @@
       <div class="feat"><i></i>杜甫江阁 · 天心阁 · 火宫殿</div>
       <div class="feat"><i></i>长沙火车站火炬 · 贺龙体育场 · 摩天轮</div>
       <div class="feat"><i></i>省博物馆 · 烈士塔 · 开福寺 · 中山亭</div>
-      <div class="feat"><i></i>通缉追捕 · 警车合围 · 4 星警用直升机</div>
-      <div class="feat"><i></i>手枪 / 冲锋枪 / 霰弹枪 · 弹匣换弹 · 爆头反馈</div>
+      <div class="feat"><i></i>通缉追捕 · 警车合围 · 特警突袭与警用直升机</div>
+      <div class="feat"><i></i>手枪 / 冲锋枪 / 霰弹枪 / 火箭筒 / 手榴弹 · 爆头反馈</div>
+      <div class="feat"><i></i>收小弟（H）· 按 H 收编路人并肩作战 · 击杀掉落现金</div>
+      <div class="feat"><i></i>6 星通缉 · 特警 / 警用直升机 / 军队主战坦克与装甲运兵车 · 可抢坦克开炮</div>
       <div class="feat"><i></i>骨骼动画人物 · 公交站/长椅/花坛街景</div>
       <div class="feat"><i></i>主线「湘江旧渡」· 6 章剧情 · 对话与对决</div>
       <div class="feat"><i></i>武装国度 · 星城理发 · 潮流服饰</div>
@@ -308,7 +313,8 @@
     <div class="keys">
       <span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>攻击</span>
       <span><b>F</b>上下车 / 抢车</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span>
-      <span><b>右键</b>举枪</span><span><b>1-4 / 滚轮</b>切换武器</span><span><b>Tab</b>武器轮盘</span>
+      <span><b>右键</b>举枪</span><span><b>1-6 / 滚轮</b>切换武器</span><span><b>Tab</b>武器轮盘</span>
+      <span><b>H</b>收小弟</span><span><b>左键</b>开炮（驾驶坦克）</span>
       <span><b>E</b>进入建筑 / 商店</span><span><b>N</b>手机</span><span><b>[ ]</b>电台</span><span><b>R</b>换弹</span><span><b>Backspace</b>重开</span>
     </div>
     <button id="startBtn">开始游戏</button>

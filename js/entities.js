@@ -85,7 +85,7 @@
     }
 
     collideWorld() {
-      const S = this.spec, r = 1.12;
+      const S = this.spec, r = (S.tank || S.apc) ? S.w * 0.42 : 1.12;
       const px0 = this.x, pz0 = this.z;
       const fx = Math.sin(this.angle), fz = Math.cos(this.angle);
       const off = S.l * 0.27;
@@ -146,13 +146,13 @@
         NC.particles.sparks(hx, 0.6, hz, Math.min(14, 3 + Math.floor(hitPower)));
         if (hitPower > 7.5 && this.wallCd <= 0) {
           this.wallCd = 0.4;
-          const dmg = (hitPower - 6) * 1.0;
+          const dmg = (hitPower - 6) * (S.tank ? 0.2 : S.apc ? 0.5 : 1.0);
           this.hp -= dmg;
           if (this.driver === 'player') {
             NC.game.shake = Math.max(NC.game.shake, Math.min(9, hitPower * 0.28));
             NC.audio.crash(Math.min(1, hitPower / 30));
-            NC.game.damagePlayer(Math.min(14, dmg * 0.5), this.x, this.z, false, '碰撞');
-          } else if (this.driver === 'traffic' || this.driver === 'police') {
+            NC.game.damagePlayer(S.tank ? 0 : Math.min(14, dmg * 0.5), this.x, this.z, false, '碰撞');
+          } else if (this.driver === 'traffic' || this.driver === 'police' || this.driver === 'army') {
             this.aiSpeedCut = 0.5;
           }
           if (this.hp <= 0) this.explode();
@@ -199,8 +199,9 @@
       this.cfg = cfg || {};
       this.x = 0; this.z = 0; this.angle = 0; this.phase = Math.random() * 6;
       this.hp = 34; this.maxHp = 34; this.dead = false; this.deadT = 0;
-      this.state = 'walk';       // walk | flee | cop
+      this.state = 'walk';       // walk | flee | cop | homie
       this.isCop = false;
+      this.homie = false; this.mil = false; this.rpg = false; this.byPlayer = false; this._dropped = false;
       this.panicT = 0;
       this.shootT = 1.2;
       this.bx = 0; this.bz = 0; this.t = 0; this.dir = 1;
@@ -256,6 +257,7 @@
       }
       if (this.hitT > 0) this.hitT -= dt;
       if (this.state === 'cop') { this.updateCop(dt); return; }
+      if (this.state === 'homie') { this.updateHomie(dt); return; }
       if (this.state === 'story') {
         // 剧情 NPC：原地待机，玩家靠近时缓缓转身面向玩家
         const P = NC.player;
@@ -298,9 +300,11 @@
       const dx = tx - this.x, dz = tz - this.z;
       const dist = Math.hypot(dx, dz) || 1;
       this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 9);
+      const mil = !!this.mil, rpg = !!this.rpg;
+      const keep = rpg ? 19 : mil ? 11 : 8.5;
       let moving = false;
-      if (dist > 8.5) {
-        const sp = 5.4;
+      if (dist > keep) {
+        const sp = mil ? 5.9 : 5.4;
         const nx = this.x + dx / dist * sp * dt, nz = this.z + dz / dist * sp * dt;
         if (!NC.hitAABB(nx, this.z, 0.5) && !NC.inWater(nx, this.z)) this.x = nx;
         if (!NC.hitAABB(this.x, nz, 0.5) && !NC.inWater(this.x, nz)) this.z = nz;
@@ -309,7 +313,8 @@
         this.phase += sp * dt * 2.6; moving = true;
       }
       this.shootT -= dt;
-      const willFire = dist < 36 && this.shootT <= 0;
+      const range = rpg ? 62 : 36;
+      const willFire = dist < range && dist > 3 && this.shootT <= 0;
       if (this.ch) {
         if (this.shootAnimT > 0) this.shootAnimT -= dt;
         if (willFire) {
@@ -327,10 +332,85 @@
         this.mesh.rotation.set(0, this.angle, 0);
       }
       if (willFire) {
-        this.shootT = NC.rand(0.95, 1.5);
         let sx = this.x + Math.sin(this.angle) * 0.5, sy = 1.35 + NC.groundH(this.x, this.z), sz = this.z + Math.cos(this.angle) * 0.5;
         if (this.ch) { const v = this.ch.muzzleWorld(); sx = v.x; sy = v.y; sz = v.z; }
-        NC.game.copShoot(sx, sy, sz, 0.11);
+        if (rpg) {
+          this.shootT = NC.rand(3.6, 5.0);
+          if (NC.game && NC.game.enemyRocket) NC.game.enemyRocket(this, sx, sy, sz);
+        } else {
+          this.shootT = mil ? NC.rand(0.55, 0.9) : NC.rand(0.95, 1.5);
+          NC.game.copShoot(sx, sy, sz, mil ? 0.075 : 0.11, mil ? 9 : 7);
+        }
+      }
+    }
+
+    // 小弟：跟随玩家、自动射击警察 / 军队 / 九码头打手
+    updateHomie(dt) {
+      const P = NC.player, G = NC.game;
+      const tx = P.car ? P.car.x : P.x, tz = P.car ? P.car.z : P.z;
+      const dx = tx - this.x, dz = tz - this.z, dist = Math.hypot(dx, dz) || 1;
+      let foe = null, fd = 36;
+      if (G && G.peds) {
+        for (let i = 0; i < G.peds.length; i++) {
+          const p = G.peds[i];
+          if (p === this || p.dead || p.homie) continue;
+          if (!(p.isCop || p.gang || p.mil)) continue;
+          const d = Math.hypot(p.x - this.x, p.z - this.z);
+          if (d < fd) { fd = d; foe = p; }
+        }
+      }
+      let moving = false, run = false;
+      if (foe) {
+        const ex = foe.x - this.x, ez = foe.z - this.z, ed = Math.hypot(ex, ez) || 1;
+        this.angle = NC.angleTo(this.angle, Math.atan2(ex, ez), dt * 10);
+        if (ed > 16) {
+          const sp = 6.0, nx = this.x + ex / ed * sp * dt, nz = this.z + ez / ed * sp * dt;
+          if (!NC.hitAABB(nx, this.z, 0.45) && !NC.inWater(nx, this.z)) this.x = nx;
+          if (!NC.hitAABB(this.x, nz, 0.45) && !NC.inWater(this.x, nz)) this.z = nz;
+          this.phase += sp * dt * 2.6; moving = true; run = true;
+        }
+      } else if (dist > 5.5) {
+        this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 9);
+        const sp = dist > 14 ? 6.4 : 4.6;
+        const nx = this.x + dx / dist * sp * dt, nz = this.z + dz / dist * sp * dt;
+        if (!NC.hitAABB(nx, this.z, 0.45) && !NC.inWater(nx, this.z)) this.x = nx;
+        if (!NC.hitAABB(this.x, nz, 0.45) && !NC.inWater(this.x, nz)) this.z = nz;
+        this.phase += sp * dt * 2.4; moving = true; run = dist > 14;
+      } else {
+        this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 6);
+      }
+      // 掉队太远：瞬移到玩家附近（避免被建筑卡死永远跟不上）
+      if (dist > 75) {
+        for (let k = 0; k < 10; k++) {
+          const a = Math.random() * 6.283, r = 5 + Math.random() * 5;
+          const x = tx + Math.cos(a) * r, z = tz + Math.sin(a) * r;
+          if (!NC.hitAABB(x, z, 0.5) && !NC.inWater(x, z)) { this.x = x; this.z = z; break; }
+        }
+      }
+      this.shootT -= dt;
+      const willFire = !!foe && fd < 36 && this.shootT <= 0;
+      if (this.ch) {
+        if (this.shootAnimT > 0) this.shootAnimT -= dt;
+        if (willFire) {
+          this.ch.play('shoot1', { once: true, restart: true, fade: 0.05, speed: 2.4 });
+          this.shootAnimT = 0.36;
+        } else if (this.shootAnimT <= 0 && this.hitT <= 0) {
+          if (moving) this.ch.play('runRifle', { speed: 1.15, fade: 0.16 });
+          else if (foe) this.ch.play('aim1', { fade: 0.16 });
+          else this.ch.play('idle', { fade: 0.25 });
+        }
+        this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+        this.mesh.rotation.set(0, this.angle, 0);
+      } else {
+        NC.poseHuman(this.mesh, this.phase, moving ? 1 : 0, { aim: !!foe, run: run, lean: run ? 0.14 : 0 });
+        this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
+        this.mesh.rotation.set(0, this.angle, 0);
+      }
+      if (willFire) {
+        this.shootT = NC.rand(0.65, 1.05);
+        let sx = this.x + Math.sin(this.angle) * 0.5, sy = 1.35 + NC.groundH(this.x, this.z), sz = this.z + Math.cos(this.angle) * 0.5;
+        if (this.ch) { const v = this.ch.muzzleWorld(); sx = v.x; sy = v.y; sz = v.z; }
+        if (NC.game && NC.game.homieShoot) NC.game.homieShoot(this, sx, sy, sz, foe);
       }
     }
 
