@@ -1,0 +1,244 @@
+/* ============================================================
+   economy.js — 车库 / 车辆改装 / 修车 / 房产 / 本地存档
+   由 main.js 在 init() 中通过 NC.Economy.init(api) 注入宿主能力
+   ============================================================ */
+(function (NC) {
+  const SAVE_KEY = 'nc3d_save_v1';
+  const HOUSES = [
+    { name: '五一广场 · 霓虹公寓', x: -420, z: 220, price: 2500, desc: '步行街旁，出门就是夜市' },
+    { name: '湘江风光带 · 江景复式', x: -1450, z: 120, price: 5500, desc: '推窗见橘子洲与烟花' },
+    { name: '梅溪湖 · 湖畔公馆', x: -8700, z: -560, price: 9000, desc: '环湖路与艺术中心之间的安静住处' },
+  ];
+  const PAINTS = [0xff5a2d, 0x2ec4d6, 0xffd166, 0xe85d75, 0x8be9ff, 0x394222, 0x1b1d24, 0xf2f4f8];
+  const P = { cars: [], house: -1, nextId: 1 };
+  let api = null, autoT = 0;
+
+  function notify(t, c) { api.notify(t, c); }
+  function focus() { return api.focus(); }
+  function priceUpgrade(k) { return { paint: 150, tires: 380, nitro: 620, armor: 950 }[k] || 0; }
+  function priceRepair(c) { return Math.max(40, Math.round((1 - c.hp / c.maxHp) * 260)); }
+
+  function applyUpgrade(v, upg) {
+    if (!v || v.dead) return;
+    const S = NC.CAR_SPECS[v.type];
+    if (!S) return;
+    if (v.spec === S) { v.spec = Object.assign({}, S); v.mesh.userData.spec = v.spec; }
+    v.upg = Object.assign({}, upg);
+    v.maxHp = S.hp;
+    if (v.upg.tires) v.spec.grip = Math.round(S.grip * 1.28 * 10) / 10;
+    if (v.upg.nitro) { v.spec.vmax = Math.round(S.vmax * 1.16); v.spec.acc = Math.round(S.acc * 1.22); }
+    if (v.upg.armor) { v.spec.hp = Math.round(S.hp * 1.55); v.maxHp = v.spec.hp; }
+    if (typeof v.upg.color === 'number' && v.mesh.userData.paint) v.mesh.userData.paint.color.setHex(v.upg.color);
+    v.hp = Math.min(v.spec.hp, Math.max(v.hp, v.upg.armor ? v.spec.hp : v.hp));
+  }
+  function makeCarEntry(type, color, upg) {
+    const S = NC.CAR_SPECS[type] || NC.CAR_SPECS.sedan;
+    const u = Object.assign({ paint: 0, tires: false, nitro: false, armor: false }, upg || {});
+    if (!u.color) u.color = color || 0x8899aa;
+    return { id: P.nextId++, type: type, color: u.color, hp: Math.round(S.hp * (u.armor ? 1.55 : 1)), maxHp: Math.round(S.hp * (u.armor ? 1.55 : 1)), upg: u, x: 0, z: 0 };
+  }
+  function starter() {
+    if (P.cars.length) return;
+    P.cars.push(makeCarEntry('moto', 0xff5a2d, { color: 0xff5a2d }));
+  }
+
+  function addCurrentCar() {
+    const c = api.player.car;
+    if (!c || c.dead) { notify('请先坐进一辆车再停放', '#ffd166'); return false; }
+    if (c.driver !== 'player') { notify('这不是你的车', '#ffd166'); return false; }
+    const existing = c.garageId ? P.cars.find(x => x.id === c.garageId) : null;
+    if (!existing && P.cars.length >= 5) { notify('车库已满（5 / 5），先出售一辆', '#ffd166'); return false; }
+    const upg = Object.assign({}, c.upg || {});
+    upg.color = c.mesh.userData.paint ? c.mesh.userData.paint.color.getHex() : (upg.color || 0x8899aa);
+    const ent = existing || makeCarEntry(c.type, upg.color, upg);
+    if (existing) {
+      existing.upg = Object.assign({}, existing.upg, upg);
+      existing.maxHp = c.maxHp || existing.maxHp;
+      existing.x = c.x; existing.z = c.z;
+    } else P.cars.push(ent);
+    ent.hp = Math.max(10, Math.round(c.hp));
+    api.exitCar(true);
+    api.removeVehicle(c);
+    notify('已停放至车库 · ' + (NC.CAR_SPECS[c.type] ? NC.CAR_SPECS[c.type].name : c.type) + '（' + P.cars.length + ' / 5）', '#7dffb2');
+    if (api.audio && api.audio.ok) api.audio.ok();
+    return true;
+  }
+  function summon(id) {
+    const ent = P.cars.find(c => c.id === id);
+    if (!ent) return false;
+    if (api.player.car) { notify('请先下车再召唤车辆', '#ffd166'); return false; }
+    if (api.G.vehicles.some(v => !v.dead && v.garageId === ent.id)) { notify('这辆车已在城中', '#ffd166'); return false; }
+    const f = focus();
+    const q = api.freeSpot(f.x, f.z, 4, 10);
+    const v = new NC.Vehicle(ent.type, ent.color, q.x, q.z, api.cam ? api.cam.yaw : api.player.angle, { driver: 'none', ai: null });
+    applyUpgrade(v, ent.upg);
+    v.garageId = ent.id;
+    v.hp = Math.max(12, Math.min(ent.hp, ent.maxHp));
+    api.addVehicle(v);
+    ent.x = q.x; ent.z = q.z;
+    notify('已召唤 · ' + v.spec.name, '#9fe8ff');
+    if (api.audio && api.audio.ok) api.audio.ok();
+    return v;
+  }
+  function syncCurrent() {
+    const c = api.player.car;
+    if (!c || c.dead || c.driver !== 'player') return;
+    const ent = P.cars.find(x => x.id === c.garageId);
+    if (ent) {
+      ent.hp = Math.max(10, Math.round(c.hp));
+      ent.maxHp = c.maxHp || ent.maxHp;
+      ent.x = c.x; ent.z = c.z;
+      if (c.upg) ent.upg = Object.assign({}, c.upg);
+    }
+  }
+  function sell(id) {
+    const i = P.cars.findIndex(c => c.id === id);
+    if (i < 0) return false;
+    if (P.cars.length <= 1) { notify('至少保留一辆代步车', '#ffd166'); return false; }
+    const ent = P.cars[i], S = NC.CAR_SPECS[ent.type] || NC.CAR_SPECS.sedan;
+    const base = { moto: 600, sedan: 1200, sport: 2600, suv: 1800, taxi: 1400, police: 2400, tank: 8000, apc: 5000 }[ent.type] || 1200;
+    const gain = Math.round(base * 0.6);
+    api.player.money += gain; P.cars.splice(i, 1);
+    if (api.player.car && api.player.car.garageId === ent.id) api.player.car.garageId = 0;
+    for (const v of api.G.vehicles.slice()) if (!v.dead && v.garageId === ent.id && v !== api.player.car) api.removeVehicle(v);
+    notify('已出售车库车辆 · +$' + gain, '#7dffb2');
+    if (api.audio && api.audio.cash) api.audio.cash();
+    return true;
+  }
+  function upgrade(id, key) {
+    const ent = P.cars.find(c => c.id === id);
+    if (!ent) return false;
+    const cost = priceUpgrade(key);
+    if (!cost) return false;
+    if (key === 'paint' && ent.upg.paint) { notify('这辆车已经做过个性喷漆', '#ffd166'); return false; }
+    if (key !== 'paint' && ent.upg[key]) { notify('该项改装已安装', '#ffd166'); return false; }
+    if (api.player.money < cost) { notify('现金不足 · 需要 $' + cost, '#ff8b6b'); return false; }
+    api.player.money -= cost;
+    if (key === 'paint') {
+      // 换一个不同于当前颜色的喷漆
+      const cur = ent.upg.color;
+      const opts = PAINTS.filter(c => c !== cur);
+      ent.upg.color = NC.pick(opts); ent.upg.paint = true;
+    } else ent.upg[key] = true;
+    const S = NC.CAR_SPECS[ent.type] || NC.CAR_SPECS.sedan;
+    ent.maxHp = Math.round(S.hp * (ent.upg.armor ? 1.55 : 1));
+    ent.hp = ent.maxHp;
+    // 若车正停在世界中（已召唤），同步生效
+    for (const v of api.G.vehicles) {
+      if (!v.dead && v.driver === 'player' && v.garageId === id) { applyUpgrade(v, ent.upg); v.hp = ent.hp; }
+    }
+    const names = { paint: '个性喷漆', tires: '高性能轮胎', nitro: '氮气加速', armor: '防弹装甲' };
+    notify('改装完成 · ' + names[key] + '（-$' + cost + '）', '#7dffb2');
+    if (api.audio && api.audio.cash) api.audio.cash();
+    return true;
+  }
+  function repair(id) {
+    const ent = P.cars.find(c => c.id === id);
+    if (!ent) return false;
+    const cost = priceRepair(ent);
+    if (ent.hp >= ent.maxHp) { notify('车况完好，无需维修', '#ffd166'); return false; }
+    if (api.player.money < cost) { notify('现金不足 · 维修需要 $' + cost, '#ff8b6b'); return false; }
+    api.player.money -= cost; ent.hp = ent.maxHp;
+    for (const v of api.G.vehicles) if (!v.dead && v.driver === 'player' && v.garageId === id) v.hp = ent.hp;
+    notify('车辆已修复至最佳车况（-$' + cost + '）', '#7dffb2');
+    return true;
+  }
+  function buyHouse(id) {
+    const h = HOUSES[id];
+    if (!h) return false;
+    if (P.house === id) { notify('这里已经是你的住所', '#ffd166'); return false; }
+    if (api.player.money < h.price) { notify('现金不足 · 需要 $' + h.price, '#ff8b6b'); return false; }
+    api.player.money -= h.price; P.house = id;
+    notify('购得房产 · ' + h.name + '！可在房产页休息与快速传送', '#7dffb2');
+    if (api.audio && api.audio.ok) api.audio.ok();
+    return true;
+  }
+  function rest() {
+    if (P.house < 0) { notify('还没有房产，先买一套公寓', '#ffd166'); return false; }
+    if (api.G.dialogOpen || NC.Story && NC.Story.active()) { notify('剧情进行中，暂时不能休息', '#ffd166'); return false; }
+    api.player.hp = 100;
+    if (api.G.wanted > 0) { api.G.wanted = 0; api.G.heat = 0; api.clearPolice(); }
+    if (api.Env && api.Env.addTime) api.Env.addTime(6);
+    notify('在「' + HOUSES[P.house].name + '」休息 6 小时 · 体力回满，通缉消除', '#7dffb2');
+    return true;
+  }
+  function teleportHome() {
+    if (P.house < 0) { notify('还没有房产', '#ffd166'); return false; }
+    const h = HOUSES[P.house], q = api.freeSpot(h.x, h.z, 2, 12);
+    if (api.player.car) api.exitCar(true);
+    api.player.x = q.x; api.player.z = q.z; api.player.y = NC.groundH(q.x, q.z);
+    api.player.mesh.position.set(q.x, api.player.y, q.z);
+    api.snapCamera();
+    notify('已传送至 ' + h.name, '#9fe8ff');
+    return true;
+  }
+
+  function snapshot() {
+    syncCurrent();
+    return {
+      v: 1, t: Date.now(),
+      money: api.player.money, x: api.player.x, z: api.player.z,
+      hp: api.player.hp, weapon: api.player.weapon,
+      owned: api.player.owned, ammo: api.player.ammo, mag: api.player.mag,
+      story: NC.Story && NC.Story.state ? { started: NC.Story.state.started, done: NC.Story.state.done, ci: NC.Story.state.ci } : null,
+      jobs: NC.Jobs ? { level: NC.Jobs.P.level, xp: NC.Jobs.P.xp, rep: NC.Jobs.P.rep, completed: NC.Jobs.P.completed, failed: NC.Jobs.P.failed, best: NC.Jobs.P.best, jobsDone: NC.Jobs.P.jobsDone } : null,
+      events: NC.Events ? { found: NC.Events.P.found, eventsDone: NC.Events.P.eventsDone, rescues: NC.Events.P.rescues, raceWins: NC.Events.P.raceWins } : null,
+      econ: { cars: P.cars, house: P.house, nextId: P.nextId },
+    };
+  }
+  function save() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot()));
+      notify('进度已保存', '#7dffb2');
+      return true;
+    } catch (e) { notify('存档失败：' + e.message, '#ff8b6b'); return false; }
+  }
+  function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
+  function load() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY); if (!raw) { notify('没有找到存档', '#ffd166'); return false; }
+      const d = JSON.parse(raw); if (!d || d.v !== 1) return false;
+      api.player.money = d.money || 250;
+      api.player.x = d.x || -250; api.player.z = d.z || 144; api.player.hp = d.hp || 100;
+      api.player.owned = Object.assign({ smg: false, shotgun: false, rpg: false, grenade: false }, d.owned || {});
+      api.player.ammo = Object.assign({ pistol: 48, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }, d.ammo || {});
+      api.player.mag = Object.assign({ pistol: 12, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }, d.mag || {});
+      if (d.weapon && api.selectWeapon) api.selectWeapon(d.weapon);
+      if (NC.Jobs && d.jobs) Object.assign(NC.Jobs.P, d.jobs);
+      if (NC.Events && d.events) {
+        NC.Events.P.found = d.events.found || {};
+        NC.Events.P.eventsDone = d.events.eventsDone || 0;
+        NC.Events.P.rescues = d.events.rescues || 0;
+        NC.Events.P.raceWins = d.events.raceWins || 0;
+      }
+      if (d.econ) { P.cars = d.econ.cars || []; P.house = d.econ.house || -1; P.nextId = d.econ.nextId || P.cars.length + 1; }
+      starter();
+      if (NC.Story && NC.Story.resume) NC.Story.resume(d.story);
+      if (api.G.wanted) { api.G.wanted = 0; api.G.heat = 0; api.clearPolice(); }
+      if (NC.Jobs) NC.Jobs.resetActive();
+      api.player.mesh.position.set(api.player.x, NC.groundH(api.player.x, api.player.z), api.player.z);
+      api.snapCamera();
+      autoT = 0;
+      notify('存档已读取 · 等级 Lv.' + (NC.Jobs ? NC.Jobs.level() : 1), '#7dffb2');
+      return true;
+    } catch (e) { notify('读档失败：' + e.message, '#ff8b6b'); return false; }
+  }
+  function update(dt) {
+    autoT += dt;
+    if (autoT >= 45) { autoT = 0; saveSilent(); }
+  }
+  function saveSilent() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch (e) {}
+  }
+  function resetActive() { P.cars = []; P.house = -1; P.nextId = 1; autoT = 0; starter(); }
+
+  NC.Economy = {
+    P: P, HOUSES: HOUSES,
+    init: function (a) { api = a; starter(); },
+    update: update, save: save, load: load, hasSave: hasSave,
+    addCurrentCar: addCurrentCar, summon: summon, sell: sell, upgrade: upgrade, repair: repair,
+    buyHouse: buyHouse, rest: rest, teleportHome: teleportHome,
+    applyUpgrade: applyUpgrade, syncCurrent: syncCurrent, resetActive: resetActive,
+    priceUpgrade: priceUpgrade, priceRepair: priceRepair,
+  };
+})(window.NC);

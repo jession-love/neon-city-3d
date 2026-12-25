@@ -250,6 +250,12 @@
     resetGame();
     initJobs();
     initEvents();
+    initEconomy();
+    const lb = $('loadBtn');
+    if (lb && NC.Economy && NC.Economy.hasSave()) {
+      lb.classList.remove('hidden');
+      lb.addEventListener('click', () => { NC.audio.init(); NC.audio.resume(); NC.audio.ui(); startGame(true); });
+    }
     try { const sv = parseFloat(localStorage.getItem('nc3d_sens')); if (sv >= 0.4 && sv <= 2.5) G.sens = Math.round(sv * 10) / 10; } catch (e) {}
     G.state = 'menu';
   }
@@ -337,17 +343,20 @@
     if (player.ch) rebuildPlayerMesh(); else if (player.mesh) NC.setHumanWeapon(player.mesh, 'pistol');
     if (player.ch) player.ch.setWeapon('pistol');
     if (G.heli) { scene.remove(G.heli.mesh); G.heli = null; }
-    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false;
+    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false;
     if ($('shop')) $('shop').classList.add('hidden');
     if ($('jobBoard')) $('jobBoard').classList.add('hidden');
+    if ($('econBoard')) $('econBoard').classList.add('hidden');
     if ($('phone')) $('phone').classList.add('hidden');
     if ($('wheel')) $('wheel').classList.add('hidden');
     if (NC.Jobs) NC.Jobs.resetActive();
+    if (NC.Economy) NC.Economy.resetActive();
     const sp = W().spawn || { x: -250, z: 144, angle: -Math.PI / 2 };
     // 开局赠送：霓虹摩托
     const mp = giftMotoSpot(sp);
     const giftMoto = addVehicle(new NC.Vehicle('moto', 0xff5a2d, mp.x, mp.z, mp.angle, { driver: 'none' }));
     giftMoto.gift = true;
+    if (NC.Economy && NC.Economy.P.cars.length) giftMoto.garageId = NC.Economy.P.cars[0].id;
     player.x = sp.x; player.z = sp.z; player.y = NC.groundH(sp.x, sp.z); player.angle = sp.angle;
     player.fireT = 0; player.hitCd = 0; player.regenT = 0; player.jump = false; player.aiming = false;
     player.mesh.visible = true; player.mesh.position.set(player.x, player.y, player.z); player.mesh.rotation.set(0, player.angle, 0);
@@ -1513,6 +1522,121 @@
     h += '<button class="pclose" id="jobClose">关闭</button>';
     el.innerHTML = h;
   }
+  // ============================================================ 车库 / 改装 / 房产 / 存档
+  let econTab = 'garage', econSel = 0;
+  function initEconomy() {
+    if (!NC.Economy) return;
+    NC.Economy.init({
+      G: G, player: player, cam: cam, NC: NC, scene: scene, Env: NC.Env, notify: notify,
+      freeSpot: freeSpot, addVehicle: addVehicle, removeVehicle: removeVehicle,
+      exitCar: exitCar, clearPolice: clearPolice, snapCamera: snapCamera, selectWeapon: selectWeapon,
+      audio: NC.audio,
+      focus: function () { return { x: G.focusX(), z: G.focusZ() }; },
+    });
+    const el = $('econPanel');
+    if (el) el.addEventListener('click', function (e) {
+      const t = e.target, E = NC.Economy;
+      if (!t || !t.getAttribute) return;
+      if (t.id === 'econClose') { closeEconBoard(); return; }
+      const tab = t.getAttribute('data-etab');
+      if (tab) { econTab = tab; renderEconBoard(); NC.audio.ui(); return; }
+      const car = t.getAttribute('data-ecar');
+      if (car) { econSel = parseInt(car, 10); renderEconBoard(); NC.audio.ui(); return; }
+      if (t.id === 'econPark') {
+        if (E.addCurrentCar()) { econSel = E.P.cars.length ? E.P.cars[E.P.cars.length - 1].id : 0; renderEconBoard(); }
+        return;
+      }
+      const sum = t.getAttribute('data-summon');
+      if (sum) { if (E.summon(parseInt(sum, 10))) closeEconBoard(); return; }
+      const sel = t.getAttribute('data-sell');
+      if (sel) { E.sell(parseInt(sel, 10)); renderEconBoard(); return; }
+      const upg = t.getAttribute('data-upg');
+      if (upg) { E.upgrade(econSel, upg); renderEconBoard(); return; }
+      if (t.id === 'econRepair') { E.repair(econSel); renderEconBoard(); return; }
+      const buy = t.getAttribute('data-buyhouse');
+      if (buy) { E.buyHouse(parseInt(buy, 10)); renderEconBoard(); return; }
+      if (t.id === 'econHome') { if (E.teleportHome()) closeEconBoard(); return; }
+      if (t.id === 'econRest') { if (E.rest()) closeEconBoard(); return; }
+      if (t.id === 'econSave') { E.save(); renderEconBoard(); return; }
+      if (t.id === 'econLoad') { if (E.load()) closeEconBoard(); return; }
+    });
+  }
+  function openEconBoard(tab) {
+    if (G.state !== 'play' || G.dialogOpen || !NC.Economy) return;
+    if (tab) econTab = tab;
+    NC.Economy.syncCurrent();
+    G.panelOpen = true; G.econOpen = true;
+    if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
+    NC.audio.ui(); renderEconBoard();
+    $('econBoard').classList.remove('hidden');
+  }
+  function closeEconBoard() {
+    G.econOpen = false; G.panelOpen = false;
+    $('econBoard').classList.add('hidden');
+    if (G.state === 'play') requestLock();
+  }
+  function renderEconBoard() {
+    const el = $('econPanel'); if (!el || !NC.Economy) return;
+    const E = NC.Economy, P = E.P;
+    if (!P.cars.some(c => c.id === econSel)) econSel = P.cars.length ? P.cars[0].id : 0;
+    const tabs = [['garage', '车库'], ['tune', '改装维修'], ['house', '房产'], ['save', '存档']];
+    const tag = (ok, txt) => '<span class="jtag ' + (ok ? 'ok' : 'no') + '">' + txt + '</span>';
+    let h = '<h3>资产与车库 <span style="font-size:12px;color:#8be9ff">L 关闭</span></h3>';
+    h += '<div class="psub">现金 $' + player.money.toLocaleString('en-US') + ' · 车库 ' + P.cars.length + ' / 5 · ' + (P.house >= 0 ? E.HOUSES[P.house].name : '暂无房产') + '</div>';
+    h += '<div class="etabs">';
+    for (const t of tabs) h += '<button class="etab' + (econTab === t[0] ? ' on' : '') + '" data-etab="' + t[0] + '">' + t[1] + '</button>';
+    h += '</div>';
+
+    if (econTab === 'garage') {
+      const canPark = player.car && !player.car.dead && player.car.driver === 'player';
+      h += '<div class="jbig"><div><div class="jname">停放当前车辆</div><div class="jmeta">把正在驾驶的车存入车库，可随时召唤与改装</div></div><button id="econPark"' + (!canPark || P.cars.length >= 5 ? ' disabled' : '') + '>' + (P.cars.length >= 5 ? '车库已满' : '存入车库') + '</button></div>';
+      if (!P.cars.length) h += '<div class="jmeta">车库为空</div>';
+      for (const c of P.cars) {
+        const S = NC.CAR_SPECS[c.type] || NC.CAR_SPECS.sedan;
+        const hpPct = Math.max(0, Math.round(c.hp / Math.max(1, c.maxHp) * 100));
+        const out = G.vehicles.some(v => !v.dead && v.garageId === c.id);
+        h += '<div class="jitem"><div><div class="jname">#' + c.id + ' ' + S.name + (out ? ' · 已召唤在城中' : '') + '</div><div class="jmeta">'
+          + tag(c.upg.paint, '个性喷漆') + tag(c.upg.tires, '高性能胎') + tag(c.upg.nitro, '氮气') + tag(c.upg.armor, '防弹装甲')
+          + '<br>车况 ' + hpPct + '%（' + Math.round(c.hp) + ' / ' + Math.round(c.maxHp) + '）</div></div>'
+          + '<div class="ebtns"><button data-summon="' + c.id + '"' + (player.car || out ? ' disabled' : '') + '>召唤</button><button class="warn" data-sell="' + c.id + '"' + (P.cars.length <= 1 || (out && player.car && player.car.garageId === c.id) ? ' disabled' : '') + '>出售</button></div></div>';
+      }
+    } else if (econTab === 'tune') {
+      const c = P.cars.find(x => x.id === econSel);
+      if (!c) h += '<div class="jmeta">车库里没有车辆</div>';
+      else {
+        h += '<div class="jstats" style="gap:6px;flex-wrap:wrap">';
+        for (const v of P.cars) h += '<button class="etab' + (v.id === econSel ? ' on' : '') + '" style="flex:none;padding:5px 11px" data-ecar="' + v.id + '">#' + v.id + ' ' + (NC.CAR_SPECS[v.type] || NC.CAR_SPECS.sedan).name + '</button>';
+        h += '</div>';
+        const rows = [
+          ['paint', '个性喷漆', '随机换一款专属霓虹车漆', E.priceUpgrade('paint'), !!c.upg.paint],
+          ['tires', '高性能轮胎', '抓地力 +28%，过弯更稳', E.priceUpgrade('tires'), !!c.upg.tires],
+          ['nitro', '氮气加速', '极速 +16%，加速 +22%', E.priceUpgrade('nitro'), !!c.upg.nitro],
+          ['armor', '防弹装甲', '耐久 +55%，抗撞抗枪击', E.priceUpgrade('armor'), !!c.upg.armor],
+        ];
+        for (const r of rows) {
+          h += '<div class="jitem"><div><div class="jname">' + r[1] + '</div><div class="jmeta">' + r[2] + ' · $' + r[3] + '</div></div><button data-upg="' + r[0] + '"' + (r[4] || player.money < r[3] ? ' disabled' : '') + '>' + (r[4] ? '已安装' : '安装') + '</button></div>';
+        }
+        const rc = E.priceRepair(c);
+        h += '<div class="jitem"><div><div class="jname">全车维修</div><div class="jmeta">当前车况 ' + Math.round(c.hp) + ' / ' + Math.round(c.maxHp) + ' · ' + (rc > 0 ? '$' + rc : '无需维修') + '</div></div><button id="econRepair"' + (rc <= 0 || player.money < rc ? ' disabled' : '') + '>维修</button></div>';
+      }
+    } else if (econTab === 'house') {
+      for (let i = 0; i < E.HOUSES.length; i++) {
+        const hs = E.HOUSES[i], own = P.house === i;
+        h += '<div class="jitem"><div><div class="jname">' + hs.name + (own ? ' · 已拥有' : '') + '</div><div class="jmeta">' + hs.desc + ' · ' + (own ? '休息回满体力并消除通缉' : '$' + hs.price.toLocaleString('en-US')) + '</div></div>'
+          + (own ? '<div class="ebtns"><button id="econHome">传送</button><button id="econRest" class="alt">休息</button></div>'
+            : '<button data-buyhouse="' + i + '"' + (player.money < hs.price ? ' disabled' : '') + '>购买</button>') + '</div>';
+      }
+      h += '<div class="jmeta">拥有房产后，随时可在此页传送回家或休息（体力回满、消除通缉、时间 +6 小时）。</div>';
+    } else {
+      const st = NC.Story && NC.Story.info ? NC.Story.info() : null;
+      h += '<div class="jmeta" style="line-height:1.7;margin-bottom:10px">本地自动存档：每 45 秒静默保存现金、位置、武器、任务等级、收集进度、车库与房产。'
+        + (st ? '<br>主线进度：' + (st.chapter || '未开始') + (st.done ? '（已完结）' : '') : '') + '</div>';
+      h += '<div class="jbig"><div><div class="jname">立即保存进度</div><div class="jmeta">之后可从主菜单点击「继续存档」回到此刻</div></div><button id="econSave">保存</button></div>';
+      h += '<div class="jbig" style="background:rgba(255,216,74,0.08);border-color:rgba(255,216,74,0.3)"><div><div class="jname">读取上次存档</div><div class="jmeta">将覆盖当前未保存的进度</div></div><button id="econLoad"' + (E.hasSave() ? '' : ' disabled') + '>读档</button></div>';
+    }
+    h += '<button class="pclose" id="econClose">关闭</button>';
+    el.innerHTML = h;
+  }
   function renderShop() {
     const s = shopOpen; if (!s) return;
     let items = [];
@@ -1598,6 +1722,7 @@
     if ($('phoneHomies')) $('phoneHomies').textContent = G.peds.filter(p => p.homie && !p.dead).length + ' / ' + (NC.Jobs ? NC.Jobs.homieCap() : 4);
     if (NC.Jobs && $('phoneLevel')) $('phoneLevel').textContent = 'Lv.' + NC.Jobs.level() + ' · ' + NC.Jobs.rep();
     if (NC.Events && $('phoneCollect')) $('phoneCollect').textContent = NC.Events.collectCount() + ' / ' + NC.Events.collectTotal();
+    if (NC.Economy && $('phoneAsset')) $('phoneAsset').textContent = '车库 ' + NC.Economy.P.cars.length + ' · ' + (NC.Economy.P.house >= 0 ? NC.Economy.HOUSES[NC.Economy.P.house].name.split(' · ')[0] : '无房产');
     if (NC.Jobs && $('phoneJob')) {
       const jh = NC.Jobs.hud(), aj = NC.Jobs.active();
       $('phoneJob').textContent = jh ? jh.name + ' · ' + jh.text : (aj ? aj.def.name : '自由模式 · 按 J 接单');
@@ -1699,6 +1824,7 @@
   function exitCar(force) {
     const c = player.car;
     if (!c) return;
+    if (NC.Economy) NC.Economy.syncCurrent();
     c.driver = 'none'; c.ai = null; c.throttle = 0; c.brake = 0; c.handbrake = true; c.steerInput = 0;
     const lx = Math.cos(c.angle), lz = -Math.sin(c.angle);
     let px = c.x + lx * 2.15, pz = c.z + lz * 2.15;
@@ -2597,6 +2723,10 @@
       mctx.fillStyle = '#ff8a3c'; mctx.beginPath(); mctx.arc(q[0], q[1], 3.8, 0, 7); mctx.fill();
       mctx.strokeStyle = 'rgba(0,0,0,0.75)'; mctx.lineWidth = 1.2; mctx.stroke();
     }
+    if (NC.Economy && NC.Economy.P.house >= 0) {
+      const hs = NC.Economy.HOUSES[NC.Economy.P.house];
+      if (hs) dot(hs.x, hs.z, '#7dffb2', 4.2);
+    }
     for (const pd of G.peds) { if (!pd.dead && pd.isCop) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff8844'; mctx.fillRect(q[0] - 2, q[1] - 2, 4, 4); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.gang) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff2d4d'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.mil) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#e83a2a'; mctx.fillRect(q[0] - 3, q[1] - 3, 6, 6); mctx.strokeStyle = '#fff'; mctx.lineWidth = 0.8; mctx.strokeRect(q[0] - 3, q[1] - 3, 6, 6); } } }
@@ -2889,7 +3019,7 @@
     } catch (e) { I.mouse.lockFail = true; if (NC.onLockChange) NC.onLockChange(false); }
   }
 
-  function startGame() {
+  function startGame(loadSave) {
     $('menu').classList.add('hidden');
     $('hud').classList.remove('hidden');
     resetGame();
@@ -2899,9 +3029,14 @@
     snapCamera();
     requestLock();
     $('lockHint').classList.toggle('hidden', I.mouse.locked);
-    if (NC.Story) NC.Story.start();
-    else notify('欢迎来到长沙 · 五一广场 · 按 F 上车，跟着黄色标记走', '#9fe8ff');
-    notify('开局礼包 · 霓虹摩托已停在旁边（F 上车）', '#ffd166');
+    if (loadSave && NC.Economy && NC.Economy.load()) {
+      notify('欢迎回到星城 · 按 L 打开车库与资产', '#9fe8ff');
+    } else {
+      if (NC.Story) NC.Story.start();
+      else notify('欢迎来到长沙 · 五一广场 · 按 F 上车，跟着黄色标记走', '#9fe8ff');
+      notify('开局礼包 · 霓虹摩托已停在旁边（F 上车）', '#ffd166');
+      notify('按 L 打开车库 / 改装 / 房产 / 存档', '#9fe8ff');
+    }
   }
 
   // 鼠标 / 转向灵敏度（0.4× ~ 2.5×，- / = 调整并记住）
@@ -2922,7 +3057,7 @@
       if (code === 'KeyE' || code === 'Enter' || code === 'Space' || code === 'KeyF') { if (NC.Story) NC.Story.advance(); }
       return;
     }
-    if (G.panelOpen) { if (code === 'Escape') { if (G.jobBoardOpen) closeJobBoard(); else closeShop(); } return; }
+    if (G.panelOpen) { if (code === 'Escape') { if (G.jobBoardOpen) closeJobBoard(); else if (G.econOpen) closeEconBoard(); else closeShop(); } return; }
     if (code === 'KeyF') toggleCar();
     else if (code === 'KeyR') { if (player.onFoot) startReload(); }
     else if (code === 'Backspace') { resetGame(); snapCamera(); if (NC.Story) NC.Story.start(); notify('已重新开始', '#9fe8ff'); requestLock(); }
@@ -2936,6 +3071,7 @@
     else if (code === 'KeyH') recruitHomie();
     else if (code === 'KeyJ') openJobBoard();
     else if (code === 'KeyK') { if (NC.Events) NC.Events.interact(); }
+    else if (code === 'KeyL') openEconBoard();
     else if (code === 'KeyQ') cycleWeapon(-1);
     else if (code === 'KeyE') {
       if (insideCell) insideInteract(insideCell);
@@ -3012,6 +3148,7 @@
     updateProjectiles(dt);
     updatePickups(dt);
     if (NC.Events) NC.Events.update(dt);
+    if (NC.Economy) NC.Economy.update(dt);
     if (!insideCell) {
       const aj = NC.Jobs && NC.Jobs.active();
       if (aj && !aj.legacy) { missionMark.visible = false; deliveryMark.visible = false; NC.Jobs.update(dt); }
@@ -3055,7 +3192,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, openJobBoard, closeJobBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

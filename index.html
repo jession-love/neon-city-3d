@@ -110,8 +110,30 @@
   .wslot .wk { font-size: 10px; color: rgba(255,255,255,0.45); font-family: Consolas, monospace; }
   .wslot .wn { font-size: 15px; font-weight: 800; margin-top: 6px; color: #fff; }
   .wslot .wa { font-size: 12px; color: #9fe8ff; margin-top: 4px; font-family: Consolas, monospace; }
-  #shop, #jobBoard { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(4,6,12,0.55); backdrop-filter: blur(3px); }
-  #jobBoard .panel { width: min(560px, 94vw); }
+  #shop, #jobBoard, #econBoard { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(4,6,12,0.55); backdrop-filter: blur(3px); }
+  #jobBoard .panel, #econBoard .panel { width: min(560px, 94vw); }
+  #econBoard .etabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  #econBoard .etab { flex: 1; cursor: pointer; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.7); padding: 8px 4px; border-radius: 9px; font-family: inherit; font-size: 13px; font-weight: 800; letter-spacing: 1px; }
+  #econBoard .etab.on { background: linear-gradient(100deg, rgba(255,216,74,0.24), rgba(255,139,107,0.24)); border-color: rgba(255,216,74,0.6); color: #ffe1b8; }
+  #econBoard .jitem { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.05); margin-bottom: 6px; }
+  #econBoard .jitem > div:first-child { flex: 1; min-width: 0; }
+  #econBoard .jitem button { cursor: pointer; border: none; padding: 7px 14px; border-radius: 8px; font-weight: 800; font-family: inherit; font-size: 12.5px; color: #150a14; background: linear-gradient(100deg, #ffd84a, #ff9a4c); white-space: nowrap; flex: none; }
+  #econBoard .jitem .ebtns { display: flex; gap: 6px; flex: none; }
+  #econBoard .jitem button { padding: 6px 11px; font-size: 12px; }
+  #econBoard .jitem button.alt { background: rgba(255,255,255,0.14); color: #fff; }
+  #econBoard .jitem button.warn { background: linear-gradient(100deg, #ff8b6b, #ff5b6e); }
+  #econBoard .jitem button:disabled { opacity: 0.32; cursor: default; }
+  #econBoard .jname { font-size: 14px; font-weight: 800; color: #ffe1b8; }
+  #econBoard .jmeta { font-size: 12px; color: rgba(255,255,255,0.55); margin-top: 3px; line-height: 1.5; }
+  #econBoard .jtag { display: inline-block; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; margin-right: 6px; }
+  #econBoard .jtag.ok { background: rgba(125,255,178,0.14); color: #7dffb2; }
+  #econBoard .jtag.no { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.4); }
+  #econBoard .jstats { display: flex; gap: 8px; font-size: 12px; color: #9fe8ff; padding: 6px 2px 10px; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 10px; flex-wrap: wrap; }
+  #econBoard .jbig { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 11px; background: rgba(139,233,255,0.1); border: 1px solid rgba(139,233,255,0.28); margin-bottom: 10px; }
+  #econBoard .jbig button { cursor: pointer; border: none; padding: 8px 16px; border-radius: 9px; font-weight: 800; font-family: inherit; font-size: 12.5px; color: #150a14; background: linear-gradient(100deg, #ffd84a, #ff9a4c); white-space: nowrap; }
+  #econBoard .jbig button:disabled { opacity: 0.35; cursor: default; }
+  #loadBtn { margin-top: 10px; pointer-events: auto; cursor: pointer; border: 1px solid rgba(139,233,255,0.55); background: rgba(139,233,255,0.12); color: #b9f0ff; padding: 8px 28px; border-radius: 12px; font-family: inherit; font-size: 13px; font-weight: 700; letter-spacing: 2px; }
+  #loadBtn:hover { background: rgba(139,233,255,0.22); }
   #jobBoard .jitem { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.05); margin-bottom: 6px; }
   #jobBoard .jitem button { cursor: pointer; border: none; padding: 7px 14px; border-radius: 8px; font-weight: 800; font-family: inherit; font-size: 12.5px; color: #150a14; background: linear-gradient(100deg, #ffd84a, #ff9a4c); white-space: nowrap; }
   #jobBoard .jitem button:disabled { opacity: 0.32; cursor: default; }
@@ -241,7 +263,7 @@
   </div>
   <div class="hud-bl">
     <div class="row"><span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>开火</span><span><b>右键</b>举枪</span><span><b>R</b>换弹</span></div>
-    <div class="row"><span><b>F</b>上下车 / 抢车</span><span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头互动</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span><span><b>1-6 / 滚轮</b>武器</span><span><b>Tab</b>武器轮盘</span></div>
+    <div class="row"><span><b>F</b>上下车 / 抢车</span><span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头互动</span><span><b>L</b>车库 / 资产</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span><span><b>1-6 / 滚轮</b>武器</span><span><b>Tab</b>武器轮盘</span></div>
     <div class="row"><span><b>E</b>进入建筑 / 商店互动</span><span><b>N</b>手机</span><span><b>[ ]</b>车载电台</span><span><b>T</b>时间</span><span><b>Y</b>天气</span><span><b>G</b>橘子洲烟花</span><span><b>P</b>画质</span><span><b>- / =</b>灵敏度</span><span><b>Backspace</b>重新开始</span></div>
   </div>
   <div id="cross"><i></i><b></b><s></s><u></u><em></em></div>
@@ -280,6 +302,7 @@
 
 <div id="shop" class="hidden"><div class="panel" id="shopPanel"></div></div>
 <div id="jobBoard" class="hidden"><div class="panel" id="jobPanel"></div></div>
+<div id="econBoard" class="hidden"><div class="panel" id="econPanel"></div></div>
 
 <div id="phone" class="hidden">
   <div class="pt"><span>XINGCHENG PHONE</span><span id="phoneSig">5G</span></div>
@@ -291,6 +314,7 @@
   <div class="prow"><span>小弟</span><b id="phoneHomies">0 / 4</b></div>
   <div class="prow"><span>等级 / 声望</span><b id="phoneLevel">Lv.1 · 0</b></div>
   <div class="prow"><span>城市收集</span><b id="phoneCollect">0 / 24</b></div>
+  <div class="prow"><span>资产</span><b id="phoneAsset">车库 1 · 无房产</b></div>
   <div class="prow"><span>当前任务</span><b id="phoneJob" style="max-width:150px;font-size:11.5px;line-height:1.35">自由模式</b></div>
   <div class="prow"><span>电台</span><b id="phoneRadio">关闭</b></div>
   <div class="prow"><span>主线</span><b id="phoneChapter">—</b></div>
@@ -329,10 +353,11 @@
       <span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>攻击</span>
       <span><b>F</b>上下车 / 抢车</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span>
       <span><b>右键</b>举枪</span><span><b>1-6 / 滚轮</b>切换武器</span><span><b>Tab</b>武器轮盘</span>
-      <span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头事件互动</span><span><b>左键</b>开炮（驾驶坦克）</span>
+      <span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头事件互动</span><span><b>L</b>车库 / 改装 / 房产 / 存档</span><span><b>左键</b>开炮（驾驶坦克）</span>
       <span><b>E</b>进入建筑 / 商店</span><span><b>N</b>手机</span><span><b>[ ]</b>电台</span><span><b>R</b>换弹</span><span><b>Backspace</b>重开</span>
     </div>
     <button id="startBtn">开始游戏</button>
+    <button id="loadBtn" class="hidden">继续存档</button>
     <div class="foot">原创致敬作品，与 Rockstar Games 及《Grand Theft Auto》系列无关。城市数据来自 © OpenStreetMap contributors（ODbL），建筑高度与地标造型为艺术化近似。建议电脑端 Chrome / Edge 全屏游玩，点击画面后鼠标将被锁定用于转动视角（ESC 释放）。</div>
   </div>
 </div>
@@ -377,6 +402,7 @@
 <script src="js/story.js"></script>
 <script src="js/jobs.js"></script>
 <script src="js/worldevents.js"></script>
+<script src="js/economy.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

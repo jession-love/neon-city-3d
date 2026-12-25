@@ -539,6 +539,24 @@
       S.started = true; S.done = false; S.ci = -1; S.si = 0; S.pos = {}; S.dlg = null; S.dlgDone = false; S.mk = null; S.lastObj = '';
       enterChapter(0);
     },
+    // 存档恢复：直接回到指定章节，或进入尾声自由模式
+    resume: function (st) {
+      closeDlgNow();
+      clearTimeout(cardTimer);
+      S.started = true; S.pos = {}; S.dlg = null; S.dlgDone = false; S.mk = null; S.lastObj = '';
+      if (st && st.done) {
+        const ch = CH[CH.length - 1];
+        S.ci = CH.length - 1; S.si = 0; S.done = true;
+        setTag(ch.tag || ch.title);
+        if (api()) api().hideMarker();
+        S.distTxt = ''; const de = $('storyDist'); if (de) de.textContent = '';
+        setObjective(ch.freeText, ch.freeSub);
+        if (ch.onEnter) { try { ch.onEnter(); } catch (e) { console.error(e); } }
+      } else {
+        S.done = false;
+        enterChapter(Math.max(0, (st && st.ci) || 0));
+      }
+    },
     reset: function () {
       closeDlgNow();
       S.started = false; S.done = false; S.ci = 0; S.si = 0; S.pos = {}; S.mk = null; S.objText = ''; S.objSub = ''; S.chapterTag = ''; S.distTxt = ''; S.lastObj = '';
