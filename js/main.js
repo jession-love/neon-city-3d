@@ -182,6 +182,7 @@
     // 长沙真实主次干道路名路牌
     if (NC.Streets) { try { NC.Streets.build(scene, W()); } catch (e) { console.warn('streets init failed', e); } }
     if (NC.Detail) { try { NC.Detail.build(scene, W()); } catch (e) { console.warn('detail init failed', e); } }
+    if (NC.Facade) { try { NC.Facade.build(scene, W()); } catch (e) { console.warn('facade init failed', e); } }
     // 橘子洲烟花秀（粒子池）
     if (NC.Fireworks) { try { NC.Fireworks.init(scene); } catch (e) { console.warn('fireworks init failed', e); } }
 
@@ -3425,8 +3426,9 @@
     updateSignals();
     { const sp = W().spinners; for (let i = 0; i < sp.length; i++) sp[i].obj.rotation[sp[i].axis] += sp[i].speed * dt; }
 
-    if (G.photoMode) { updatePhoto(dt); return; }
     if (NC.Detail) NC.Detail.update(dt, player.x, player.z);
+    if (NC.Facade) NC.Facade.update(dt, player.x, player.z, camera);
+    if (G.photoMode) { updatePhoto(dt); return; }
     if (G.state === 'menu') {
       updateVehicles(dt);
       updatePeds(dt);
@@ -3518,7 +3520,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, life: NC.Life, detail: NC.Detail, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, life: NC.Life, detail: NC.Detail, facade: NC.Facade, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

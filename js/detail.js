@@ -552,7 +552,7 @@
         if (NC.inWater(p1x, p1z) || NC.inWater(p2x, p2z)) continue;
         if (NC.hitAABB(p1x, p1z, 0.45) || NC.hitAABB(p2x, p2z, 0.95)) continue;
         const ri = roadInfo(mx + nx * 3.5, mz + nz * 3.5);
-        if (ri.centerD > 34) continue;
+        if (ri.centerD > 46) continue;
 
         const usable = L - 0.6;
         let nb = Math.max(1, Math.round(usable / 5.0));

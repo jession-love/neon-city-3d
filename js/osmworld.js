@@ -1194,7 +1194,7 @@
       const cx = sx / n, cz = sz / n;
       const ci = Math.floor((cz - GZ0) / CH) * GNX + Math.floor((cx - GX0) / CH);
       if (ci < 0 || ci >= chunks.length) return;
-      W.aabbs.push({ x0: x0, x1: x1, z0: z0, z1: z1, h: h, poly: pts, bkey: key, st: st });
+      W.aabbs.push({ x0: x0, x1: x1, z0: z0, z1: z1, h: h, poly: pts });
       // 行人 / 任务可用街区（排除超大建筑）
       const bw = x1 - x0, bd = z1 - z0;
       if (bw >= 4 && bd >= 4 && bw <= 95 && bd <= 95) W.blocks.push({ cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: bw / 2, hz: bd / 2, type: 'city' });
@@ -1231,6 +1231,7 @@
         if (Math.hypot(cx - L[0], cz - L[1]) < L[2]) { lm = L; break; }
       }
       if (lm) { key = lm[3]; if (lm[5]) W.labels.push({ x: cx, z: cz, t: lm[5], kind: 1 }); }
+      const lastAabb = W.aabbs[W.aabbs.length - 1]; if (lastAabb) { lastAabb.bkey = key; lastAabb.st = st; }
       const bk = getBucket(ci, key).g;
       const pal = stl.pal[Math.floor(hashf(bi * 3.7) * stl.pal.length)];
       const bright = 0.8 + hashf(bi * 9.1) * 0.2;
