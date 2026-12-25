@@ -54,14 +54,24 @@ js/models.js        车辆放样建模、车轮、贴图
 js/chars.js         人物加载与骨骼动画
 js/env.js           昼夜循环与天气系统
 js/interiors.js     可进入建筑：街边入口门面 + 8 种室内场景
-js/postfx.js        后处理（Bloom / 色调映射 / FXAA）
+js/postfx.js        后处理（Bloom / 色调映射 / SMAA 抗锯齿）
 js/props.js         街景道具（路灯、公交站、长椅、花坛等）
-js/lib/             GLTFLoader 与后处理着色器
-assets/             人物与道具 GLB / 数据
+js/detail.js        近景 3D 底商与 Interior Mapping 视差橱窗、立体招牌雨棚
+js/facade.js        立面 3D 阳台/飘窗/防盗网/空调与屋顶构件实例化
+js/assets3d.js      精模车辆/武器/道具资源装配（Draco 解码器内嵌）
+js/citylife.js      香樟/银杏植被、实拍街面小件、夜宵外摆与湘江船只
+js/groundao.js      建筑墙根接触 AO（单次实例化绘制）
+js/lib/             GLTFLoader / DRACOLoader / RGBELoader 与后处理着色器
+assets/             人物与道具 GLB / 数据（含 CC0 HDRI 与精模内嵌数据）
 ```
 
 ## 致谢与声明
 
 - 地图数据 © OpenStreetMap contributors（ODbL）。
-- 人物模型来自 Rocketbox（MIT）。
+- 人物模型来自 Rocketbox（MIT）；动作库 Mesh2Motion（CC0）。
+- 精模车辆（轿车/SUV/出租/皮卡/巴士/救护车）：Mint.gg / Poly Haven（CC0）。
+- 法拉利模型：Three.js 官方示例 `ferrari.glb`（CC-BY / 原作者素材，保留 Ferrari_Yellow 等原厂材质名）。
+- 武器模型：kylr 等开源武器资源（Apache-2.0），已完成离线几何与贴图精简。
+- 香樟/树叶 alpha 与树皮、配电箱、隔离墩、塑料椅、木凳等 PBR 材质与模型：Poly Haven（CC0）。
+- 环境反射 HDRI：`shanghai_riverside`（Poly Haven，CC0，https://polyhaven.com/a/shanghai_riverside）。
 - 本项目为原创致敬作品，与 Rockstar Games 及《Grand Theft Auto》系列无关；建筑高度与地标造型为艺术化近似。

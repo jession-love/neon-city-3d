@@ -175,7 +175,7 @@
     if (opt.bg) { g.fillStyle = opt.bg; g.fillRect(0, 0, W, H); }
     if (opt.border) { g.strokeStyle = opt.border; g.lineWidth = Math.max(4, H * 0.05); g.strokeRect(3, 3, W - 6, H - 6); }
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (opt.glow) { g.shadowColor = opt.glow; g.shadowBlur = (opt.vertical ? 26 : Math.max(10, H * 0.3)); }
+    if (opt.glow) { g.shadowColor = opt.glow; g.shadowBlur = opt.softGlow ? Math.max(3, H * 0.09) : (opt.vertical ? 26 : Math.max(10, H * 0.3)); }
     g.fillStyle = opt.fg || '#ffffff';
     if (opt.vertical) {
       const fs = Math.floor(Math.min(100, 480 / text.length * 0.92));
@@ -185,7 +185,7 @@
       const fs = Math.floor(Math.min(H * (opt.font || 0.66), 470 / Math.max(1, text.length)));
       g.font = '900 ' + fs + 'px "Microsoft YaHei","PingFang SC",sans-serif';
       g.fillText(text, W / 2, H / 2 + fs * 0.04);
-      g.fillText(text, W / 2, H / 2 + fs * 0.04);
+      if (!opt.softGlow) g.fillText(text, W / 2, H / 2 + fs * 0.04);
     }
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
     signCache.set(key, t); return t;
@@ -196,7 +196,7 @@
     if (!o.vertical) o.h = Math.round(NC.clamp(512 * h / w, 64, 256));
     const t = CS.signTex(text, o);
     const m = opt.lit
-      ? new THREE.MeshStandardMaterial({ map: t, transparent: !opt.bg, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.22 })
+      ? new THREE.MeshStandardMaterial({ map: t, transparent: !opt.bg, roughness: 0.55, metalness: 0.04, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: opt.litI !== undefined ? opt.litI : 0.32, toneMapped: true })
       : new THREE.MeshBasicMaterial({ map: t, transparent: !opt.bg, toneMapped: false, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
     mesh.position.set(x, y, z); if (ry) mesh.rotation.y = ry;

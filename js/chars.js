@@ -85,7 +85,7 @@
     run: 'jog', run2: 'sprint', runF: 'run-female', runRifle: 'jog', runStealth: 'run-stealth',
     // 武器
     aim1: 'pistol-idle-aim', shoot1: 'pistol-shoot', fire1: 'pistol-shoot', reload1: 'pistol-reload',
-    aim2: 'pistol-idle-aim', shoot2: 'pistol-shoot', fire2: 'pistol-shoot', reload2: 'pistol-reload',
+    aim2: 'rifle-idle', shoot2: 'rifle-fire', fire2: 'rifle-fire', reload2: 'rifle-reload', fireLong: 'rifle-fire',
     pistolIdle: 'pistol-idle', pistolWalk: 'pistol-walk', rifleWalk: 'rifle-walk', twoHand: 'two-hand-blast',
     strafeL: 'strafe-left', strafeR: 'strafe-right', drawWeapon: 'weapon-draw',
     // 近战 / 受击 / 死亡
@@ -102,6 +102,8 @@
   };
 
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  const Q_GUN_LEVEL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+  const _wHandQ = new THREE.Quaternion(), _wRootQ = new THREE.Quaternion(), _wMountQ = new THREE.Quaternion();
 
   // 随机路人造型
   function randomLook() { return { model: pick(CIV) }; }
@@ -193,21 +195,27 @@
       const baseH = Math.max(0.5, (hy + 0.13) - (fy - 0.102));
       const minY = 0;
       // 持枪挂点朝向：在瞄准姿势下让枪口(-Y)指向角色正前方(+Z)、枪身(+Z)朝上(+Y)
-      let mountQ = null;
+      let mountQ = null, mountQR = null;
       const hand = root.getObjectByName('Bip01_R_Hand');
-      const aim = Chars.clips.get('pistol-idle-aim');
-      if (hand && aim) {
+      const qDesired = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+      function calcMount(clipName, tSec) {
+        const clip = Chars.clips.get(clipName);
+        if (!hand || !clip) return null;
         const mixer = new THREE.AnimationMixer(root);
-        const act = mixer.clipAction(aim); act.play(); mixer.update(0.45);
+        const act = mixer.clipAction(clip); act.play(); mixer.update(tSec);
         root.updateMatrixWorld(true);
         const qH = new THREE.Quaternion(), qR = new THREE.Quaternion();
         hand.getWorldQuaternion(qH); root.getWorldQuaternion(qR);
-        qH.premultiply(qR.invert());           // 手骨相对角色根节点的朝向
-        const qDesired = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-        mountQ = qH.invert().multiply(qDesired);
+        qH.premultiply(qR.invert());
+        const mq = qH.invert().multiply(qDesired);
         mixer.stopAllAction();
+        return mq;
       }
-      tpl = { root: root, baseH: baseH, minY: minY, mountQ: mountQ };
+      if (hand) {
+        mountQ = calcMount('pistol-idle-aim', 0.45);
+        mountQR = calcMount('rifle-idle', 0.6);
+      }
+      tpl = { root: root, baseH: baseH, minY: minY, mountQ: mountQ, mountQR: mountQR || mountQ };
       Chars._tpl.set(id, tpl);
       Chars._tplKeys.push(id);
       if (Chars._tplKeys.length > 24) { const k = Chars._tplKeys.shift(); Chars._tpl.delete(k); }
@@ -247,7 +255,7 @@
       let current = null, currentName = '', flashT = 0, flashCol = 0;
       const ctl = {
         holder: holder, root: root, bones: bones, mixer: mixer, mats: mats, meshes: meshes,
-        height: targetH, model: look.model, scale: sc, mountQ: tpl.mountQ,
+        height: targetH, model: look.model, scale: sc, mountQ: tpl.mountQ, mountQR: tpl.mountQR || tpl.mountQ,
         gun: null, gunKind: null, gunMount: null,
         play: function (name, o) {
           o = o || {};
@@ -277,6 +285,18 @@
         duration: function (name) { const c = Chars.clips.get(CLIPS[name] || name); return c ? c.duration : 0; },
         update: function (dt) {
           mixer.update(dt);
+          // 武器挂点动态对准：无论播到哪一帧或正在 crossfade，都保证枪管(-Y)沿角色正前方(+Z)、枪身(+Z)朝上(+Y)
+          if (this.gun && this.gunMount) {
+            const hb = bones.get('Bip01_R_Hand');
+            if (hb) {
+              hb.updateWorldMatrix(true, false);
+              hb.getWorldQuaternion(_wHandQ);
+              root.getWorldQuaternion(_wRootQ);
+              _wMountQ.copy(_wHandQ).invert().multiply(_wRootQ).multiply(Q_GUN_LEVEL);
+              let dq = Math.abs(_wMountQ.angleTo(this.gunMount.quaternion));
+              this.gunMount.quaternion.slerp(_wMountQ, Math.min(1, dt * (dq > 0.8 ? 22 : 14)));
+            }
+          }
           // 定格：一次性动作（如倒地）到达指定时间后停住，避免播放到末尾自带的“爬起来”片段
           if (current && current._holdAt && current.time >= current._holdAt) { current.time = current._holdAt; current.paused = true; }
           if (flashT > 0) {
@@ -294,14 +314,16 @@
           const hand = bones.get('Bip01_R_Hand') || bones.get('Bip01_L_Hand');
           if (!hand) return null;
           const mount = new THREE.Group();
-          if (tpl.mountQ) mount.quaternion.copy(tpl.mountQ);
+          const isLong = kind === 'smg' || kind === 'shotgun' || kind === 'rpg';
+          const mq = (isLong && this.mountQR) ? this.mountQR : tpl.mountQ;
+          if (mq) mount.quaternion.copy(mq);
           else mount.rotation.set(Math.PI, 0, 0);
-          mount.position.set(0.07, 0.0, 0.0);
+          mount.position.set(0.02, 0.0, 0.0);
           mount.scale.setScalar(1 / sc);
           const g = NC.buildGun ? NC.buildGun(kind) : null;
           if (!g) return null;
           g.position.set(0, 0, 0);
-          g.scale.setScalar(kind === 'pistol' ? 0.92 : 0.95);
+          g.scale.setScalar(kind === 'pistol' ? 1.0 : 1.0);
           mount.add(g);
           hand.add(mount);
           this.gunMount = mount; this.gun = g; this.gunKind = kind;
@@ -312,7 +334,7 @@
           out = out || new THREE.Vector3();
           if (this.gun) {
             if (this.holder) this.holder.updateMatrixWorld(true);
-            out.set(0, this.gun.userData.muzzleY + 0.02, 0.02);
+            out.set(0, this.gun.userData.muzzleY + 0.02, this.gun.userData.muzzleZ !== undefined ? this.gun.userData.muzzleZ : 0.02);
             this.gun.localToWorld(out);
           } else {
             const hand = bones.get('Bip01_R_Hand') || bones.get('Bip01_L_Hand');

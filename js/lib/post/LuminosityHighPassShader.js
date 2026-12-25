@@ -48,6 +48,8 @@
 		void main() {
 
 			vec4 texel = texture2D( tDiffuse, vUv );
+			// 截断超高光峰值，避免半浮点 Infinity 经泛光多级模糊扩散成黑斑/火点
+			texel.xyz = clamp( texel.xyz, vec3( 0.0 ), vec3( 32.0 ) );
 
 			vec3 luma = vec3( 0.299, 0.587, 0.114 );
 

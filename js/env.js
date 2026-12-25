@@ -42,6 +42,27 @@
 
   let renderer, scene, camera, sun, hemi, sky;
   const regs = [], wets = [];
+  let envMats = [], envScanTick = 0, envScanInit = false;
+  function scanEnvMats() {
+    if (!scene) return;
+    const wetSet = new Set();
+    for (let i = 0; i < wets.length; i++) wetSet.add(wets[i].m);
+    const seen = new Set(), out = [];
+    scene.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (let j = 0; j < ms.length; j++) {
+        const m = ms[j];
+        if (!m || !m.isMeshStandardMaterial || typeof m.envMapIntensity !== 'number') continue;
+        if (wetSet.has(m) || seen.has(m)) continue;
+        seen.add(m);
+        if (!m.userData) m.userData = {};
+        if (typeof m.userData._envBase !== 'number') m.userData._envBase = m.envMapIntensity;
+        out.push(m);
+      }
+    });
+    envMats = out; envScanInit = true;
+  }
   let lampHead = null, lampGlow = null, fill = null;
   let rain = null, rainPos = null, rainDrops = null, rainGeo = null;
   const RAIN_N = 1500;
@@ -154,6 +175,11 @@
       u.sunDir.value.copy(S.sunDir);
       if (u.uNight) u.uNight.value = k.night;
       if (u.uCloud) u.uCloud.value = w.cloud;
+      if (u.uWarm) {
+        // 太阳高度低时云呈暖金色，正午前后转为自然白灰云
+        const sinEl = Math.sin(elev), warm = clamp(1 - (sinEl - 0.32) / 0.42, 0, 1);
+        u.uWarm.value = clamp(warm * 0.75 + k.night * 0.3, 0, 1);
+      }
     }
     if (sun) {
       sun.color.copy(k.sun).lerp(_gray, w.cloud * 0.55 * (1 - k.night * 0.5));
@@ -194,6 +220,16 @@
       e.m.envMapIntensity = lerp(e.e0, e.we, t) * (1 - 0.65 * k.night * t);
       const dk = lerp(1, e.wd, t) * (1 - 0.2 * k.night * t);
       e.m.color.setRGB(e.c0.r * dk, e.c0.g * dk, e.c0.b * dk);
+    }
+    // HDRI 环境反射昼夜/阴晴强度调制（夜晚压暗避免玻璃像白天一样发亮）
+    envScanTick++;
+    if (!envScanInit || envScanTick >= 300) { envScanTick = 0; scanEnvMats(); }
+    if (envMats.length) {
+      const ek = (1 - 0.84 * k.night) * (1 - 0.16 * w.cloud * (1 - k.night));
+      for (let i = 0; i < envMats.length; i++) {
+        const m = envMats[i];
+        m.envMapIntensity = m.userData._envBase * ek;
+      }
     }
   }
 
