@@ -210,6 +210,7 @@
     NC.initInput(canvas, onKey);
     addEventListener('wheel', (e) => {
       if (G.state !== 'play' || G.panelOpen || G.wheelOpen) return;
+      if (G.photoMode) { if (photoSt) photoSt.fov = Math.max(18, Math.min(75, photoSt.fov + e.deltaY * 0.04)); return; }
       if (player.onFoot) cycleWeapon(e.deltaY > 0 ? 1 : -1);
     }, { passive: true });
     $('shopPanel').addEventListener('click', (e) => {
@@ -252,6 +253,7 @@
     initEvents();
     initEconomy();
     initLandmarks();
+    initLife();
     const lb = $('loadBtn');
     if (lb && NC.Economy && NC.Economy.hasSave()) {
       lb.classList.remove('hidden');
@@ -344,13 +346,17 @@
     if (player.ch) rebuildPlayerMesh(); else if (player.mesh) NC.setHumanWeapon(player.mesh, 'pistol');
     if (player.ch) player.ch.setWeapon('pistol');
     if (G.heli) { scene.remove(G.heli.mesh); G.heli = null; }
-    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false; G.lmBoardOpen = false; G.foodBuff = 0;
+    G.photoMode = false;
+    if ($('photoBar')) $('photoBar').classList.add('hidden');
+    if ($('hud')) $('hud').classList.remove('hidden');
+    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false; G.lmBoardOpen = false; G.foodBuff = 0; G.homieMode = 'follow'; G.peakWanted = 0; G.bribed = false; player.rollT = 0; player.rollCd = 0;
     if ($('shop')) $('shop').classList.add('hidden');
     if ($('jobBoard')) $('jobBoard').classList.add('hidden');
     if ($('econBoard')) $('econBoard').classList.add('hidden');
     if ($('lmBoard')) $('lmBoard').classList.add('hidden');
     if ($('lmBar')) $('lmBar').classList.add('hidden');
     if (NC.Landmarks) NC.Landmarks.resetActive();
+    if (NC.Life) NC.Life.resetSession();
     if ($('phone')) $('phone').classList.add('hidden');
     if ($('wheel')) $('wheel').classList.add('hidden');
     if (NC.Jobs) NC.Jobs.resetActive();
@@ -621,6 +627,22 @@
     scene.add(g);
     G.pickups.push({ x: x, z: z, val: val, mesh: g, taken: false, respawnT: 0, temp: true, life: 45 });
   }
+  function dropItem(x, z, kind) {
+    if (!scene) return;
+    const g = new THREE.Group();
+    if (kind === 'ammo') {
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.38, 0.42), new THREE.MeshStandardMaterial({ color: 0x4d6b3a, emissive: 0x274418, emissiveIntensity: 0.6, roughness: 0.5 })));
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.4, 0.44), new THREE.MeshBasicMaterial({ color: 0xffd84a, toneMapped: false })));
+    } else {
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.46), new THREE.MeshStandardMaterial({ color: 0xf4f6f8, emissive: 0x888888, emissiveIntensity: 0.25, roughness: 0.4 })));
+      const rc = new THREE.MeshBasicMaterial({ color: 0xff3b5c, toneMapped: false });
+      const a = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.48), rc), b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.48), rc);
+      g.add(a, b);
+    }
+    g.position.set(x, 1.0, z);
+    scene.add(g);
+    G.pickups.push({ kind: kind, x: x, z: z, val: 0, mesh: g, taken: false, respawnT: 0, temp: true, life: 45 });
+  }
   function cashDropValue(p) {
     if (p.gang) return 80 + Math.floor(Math.random() * 90);
     if (p.mil) return 40 + Math.floor(Math.random() * 50);
@@ -723,6 +745,19 @@
     if (I.keys.KeyS || I.keys.ArrowDown) { mx -= f.x; mz -= f.z; }
     if (I.keys.KeyD || I.keys.ArrowRight) { mx += r.x; mz += r.z; }
     if (I.keys.KeyA || I.keys.ArrowLeft) { mx -= r.x; mz -= r.z; }
+    if ((player.rollCd || 0) > 0) player.rollCd = Math.max(0, player.rollCd - dt);
+    if ((player.rollT || 0) > 0) {
+      player.rollT = Math.max(0, player.rollT - dt);
+      const rx = player.rollDx || 0, rz = player.rollDz || 1, rsp = 11.5;
+      const nx = player.x + rx * rsp * dt, nz = player.z + rz * rsp * dt;
+      if (insideCell ? !NC.Interiors.hit(insideCell, nx, player.z, 0.34) : (!NC.hitAABB(nx, player.z, 0.45) && !NC.inWater(nx, player.z))) player.x = nx;
+      if (insideCell ? !NC.Interiors.hit(insideCell, player.x, nz, 0.34) : (!NC.hitAABB(player.x, nz, 0.45) && !NC.inWater(player.x, nz))) player.z = nz;
+      player.speed = rsp; player.aiming = false;
+      player.mesh.position.set(player.x, player.y, player.z);
+      player.mesh.rotation.set((1 - player.rollT / 0.42) * Math.PI * 2, player.angle, 0, 'YXZ');
+      if (player.rollT <= 0) { player.mesh.rotation.set(0, player.angle, 0); if (player.ch) player.ch.play('idle', { fade: 0.1 }); }
+      return;
+    }
     const ml = Math.hypot(mx, mz);
     const moving = ml > 0.01;
     player.aiming = !insideCell && player.weapon !== 'fist' && !!(I.mouse.right || I.mouse.left);
@@ -819,6 +854,20 @@
         }
         return;
       }
+    // 氮气加速（按住 Shift，改装氮气后更强且回复更快）
+    const nitroMax = (c.upg && c.upg.nitro) ? 1 : 0.62;
+    const wantBoost = (I.keys.ShiftLeft || I.keys.ShiftRight) && c.throttle > 0 && Math.abs(c.speed) > 2 && (c.nitro || 0) > 1 && c.type !== 'tank' && c.type !== 'apc';
+    if (wantBoost) c.nitro = Math.max(0, (c.nitro || 0) - 32 * dt);
+    else c.nitro = Math.min(100, (c.nitro || 0) + ((c.upg && c.upg.nitro) ? 18 : 11) * dt);
+    c.boost += ((wantBoost ? nitroMax : 0) - c.boost) * Math.min(1, dt * 8);
+    if (c.boost < 0.01) c.boost = 0;
+    if (NC.Economy && NC.Economy.ensureModParts) {
+      const mp = NC.Economy.ensureModParts(c, NC.CAR_SPECS[c.type] || c.spec);
+      if (mp && mp.flames) {
+        mp.flames.visible = c.boost > 0.08;
+        if (mp.flames.visible) { const fs = 0.7 + c.boost * 1.6 + Math.random() * 0.4; mp.flames.scale.set(1, fs, 1); }
+      }
+    }
     // 漂移轮胎烟
     const lx = Math.cos(c.angle), lz = -Math.sin(c.angle);
     const slip = Math.abs(c.vx * lx + c.vz * lz);
@@ -1247,9 +1296,51 @@
     NC.audio.shot(0.5, 1.25);
   };
 
+  // ---------------- 三期：翻滚 / 小弟分工 / 贿赂警察 ----------------
+  function doRoll() {
+    if (!player.onFoot || G.panelOpen || G.dialogOpen) return;
+    if ((player.rollCd || 0) > 0 || (player.rollT || 0) > 0) return;
+    let dx = Math.sin(cam.yaw), dz = Math.cos(cam.yaw);
+    const f = { x: Math.sin(cam.yaw), z: Math.cos(cam.yaw) }, r = { x: -Math.cos(cam.yaw), z: Math.sin(cam.yaw) };
+    let mx = 0, mz = 0;
+    if (I.keys.KeyW || I.keys.ArrowUp) { mx += f.x; mz += f.z; }
+    if (I.keys.KeyS || I.keys.ArrowDown) { mx -= f.x; mz -= f.z; }
+    if (I.keys.KeyD || I.keys.ArrowRight) { mx += r.x; mz += r.z; }
+    if (I.keys.KeyA || I.keys.ArrowLeft) { mx -= r.x; mz -= r.z; }
+    const ml = Math.hypot(mx, mz);
+    if (ml > 0.01) { dx = mx / ml; dz = mz / ml; }
+    player.rollDx = dx; player.rollDz = dz; player.angle = Math.atan2(dx, dz);
+    player.rollT = 0.42; player.rollCd = 0.95; player.aiming = false;
+    player.reloadT = 0; player.reloadMax = 0;
+    NC.audio.ui();
+  }
+  function cycleHomieMode() {
+    const list = G.peds.filter(p => p.homie && !p.dead);
+    if (!list.length) { notify('还没有小弟 · 走近路人 18 米内按 H 收编', '#ffd166'); return; }
+    G.homieMode = G.homieMode === 'hold' ? 'follow' : 'hold';
+    const hold = G.homieMode === 'hold';
+    for (const p of list) { p.holdMode = hold; if (hold) { p.holdX = p.x; p.holdZ = p.z; } else { p.holdX = undefined; } }
+    notify(hold ? '小弟指令：原地驻守警戒（按 U 切回跟随）' : '小弟指令：跟随作战（按 U 原地驻守）', hold ? '#ffd166' : '#7dffb2');
+    NC.audio.ui();
+    updatePhone();
+  }
+  function bribePolice() {
+    if (G.wanted <= 0) { notify('当前没有通缉，无需贿赂', '#9fe8ff'); return; }
+    if (G.wanted >= 5) { notify('警方高层已介入（5★ 以上），无法贿赂', '#ff8b6b'); return; }
+    const cost = G.wanted * 400;
+    if (player.money < cost) { notify('贿赂需要 $' + cost, '#ff8b6b'); return; }
+    player.money -= cost;
+    G.wanted = Math.max(0, G.wanted - 1);
+    G.heat = G.wanted > 0 ? 5 : 0;
+    G.bribed = true;
+    if (G.wanted === 0) { G.peakWanted = 0; clearPolice(); notify('贿赂成功 · 警方撤走（-$' + cost + '）', '#7dffb2'); }
+    else { for (const v of G.vehicles) if (v.driver === 'police' && v.ai && v.ai.mode === 'chase') v.ai.mode = 'parked'; clearPolice(); notify('贿赂成功 · 通缉降至 ' + G.wanted + ' 星（-$' + cost + '）', '#7dffb2'); }
+    NC.audio.cash();
+  }
+
   function damagePlayer(amount, sx, sz, force) {
     if (G.state !== 'play' || G.dialogOpen) return;
-    if (!force && player.hitCd > 0) return;
+    if (!force && (player.hitCd > 0 || (player.rollT || 0) > 0)) return;
     player.hp -= amount; player.regenT = 6.5;
     if (!force) player.hitCd = 0.45;
     G.shake = Math.max(G.shake, Math.min(10, 2 + amount * 0.3));
@@ -1583,7 +1674,7 @@
     const el = $('econPanel'); if (!el || !NC.Economy) return;
     const E = NC.Economy, P = E.P;
     if (!P.cars.some(c => c.id === econSel)) econSel = P.cars.length ? P.cars[0].id : 0;
-    const tabs = [['garage', '车库'], ['tune', '改装维修'], ['house', '房产'], ['save', '存档']];
+    const tabs = [['garage', '车库'], ['tune', '改装维修'], ['house', '房产'], ['ach', '成就'], ['save', '存档']];
     const tag = (ok, txt) => '<span class="jtag ' + (ok ? 'ok' : 'no') + '">' + txt + '</span>';
     let h = '<h3>资产与车库 <span style="font-size:12px;color:#8be9ff">L 关闭</span></h3>';
     h += '<div class="psub">现金 $' + player.money.toLocaleString('en-US') + ' · 车库 ' + P.cars.length + ' / 5 · ' + (P.house >= 0 ? E.HOUSES[P.house].name : '暂无房产') + '</div>';
@@ -1631,6 +1722,14 @@
             : '<button data-buyhouse="' + i + '"' + (player.money < hs.price ? ' disabled' : '') + '>购买</button>') + '</div>';
       }
       h += '<div class="jmeta">拥有房产后，随时可在此页传送回家或休息（体力回满、消除通缉、时间 +6 小时）。</div>';
+    } else if (econTab === 'ach') {
+      if (NC.Life) {
+        h += '<div class="jstats"><span>已解锁 ' + NC.Life.count() + ' / ' + NC.Life.ACH.length + '</span><span>拍照 ' + NC.Life.P.photoCount + ' 次</span><span>驾驶里程 ' + (NC.Life.P.driveDist / 1000).toFixed(2) + ' km</span></div>';
+        for (const a of NC.Life.ACH) {
+          const ok = !!NC.Life.P.a[a.id];
+          h += '<div class="jitem" style="align-items:center"><div><div class="jname">' + a.name + '</div><div class="jmeta">' + a.desc + ' · 奖励 $' + a.reward + ' / 经验 +' + a.xp + '</div></div><span class="jtag ' + (ok ? 'ok' : 'no') + '" style="padding:5px 11px">' + (ok ? '已达成' : '未达成') + '</span></div>';
+        }
+      } else h += '<div class="jmeta">成就模块未加载</div>';
     } else {
       const st = NC.Story && NC.Story.info ? NC.Story.info() : null;
       h += '<div class="jmeta" style="line-height:1.7;margin-bottom:10px">本地自动存档：每 45 秒静默保存现金、位置、武器、任务等级、收集进度、车库与房产。'
@@ -1692,6 +1791,81 @@
     }
     h += '<button class="pclose" id="lmClose">关闭</button>';
     el.innerHTML = h;
+  }
+  // ============================================================ 世界生态与成就
+  function initLife() {
+    if (!NC.Life) return;
+    NC.Life.init({
+      G: G, player: player, NC: NC, scene: scene, notify: notify, audio: NC.audio,
+      freeSpot: freeSpot, spawnTraffic: function (init) { return spawnTraffic(init); },
+    });
+  }
+  // ============================================================ 拍照模式（O 键）
+  let photoSt = null;
+  function togglePhoto() {
+    if (G.state !== 'play' || G.dialogOpen) return;
+    if (NC.Landmarks && NC.Landmarks.cinematic()) return;
+    G.photoMode = !G.photoMode;
+    if (G.photoMode) {
+      if (G.panelOpen) { if (G.jobBoardOpen) closeJobBoard(); else if (G.econOpen) closeEconBoard(); else if (G.lmBoardOpen) closeLandmarkBoard(); }
+      if (G.wheelOpen) toggleWheel(false);
+      if (G.phoneOpen) togglePhone();
+      if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
+      const f = G.focusX(), fz = G.focusZ();
+      photoSt = { yaw: cam.yaw + Math.PI * 0.85, dist: 9.5, height: 2.6, fov: camera.fov, tx: f, tz: fz, ty: (NC.groundH(f, fz) || 0) + 1.5, shot: false };
+      $('hud').classList.add('hidden');
+      $('photoBar').classList.remove('hidden');
+      I.mouse.left = false; I.mouse.dx = 0; I.mouse.dy = 0;
+      NC.audio.ui();
+    } else {
+      $('hud').classList.remove('hidden');
+      $('photoBar').classList.add('hidden');
+      camera.fov = 62; camera.updateProjectionMatrix();
+      snapCamera();
+      I.mouse.dx = 0; I.mouse.dy = 0;
+      requestLock();
+    }
+  }
+  function updatePhoto(dt) {
+    const st = photoSt; if (!st) return;
+    const f = G.focusX(), fz = G.focusZ();
+    st.tx = st.tx + (f - st.tx) * Math.min(1, dt * 8); st.tz = st.tz + (fz - st.tz) * Math.min(1, dt * 8);
+    st.ty = (NC.groundH(st.tx, st.tz) || 0) + 1.5;
+    if (I.keys.KeyA || I.keys.ArrowLeft) st.yaw += 1.5 * dt;
+    if (I.keys.KeyD || I.keys.ArrowRight) st.yaw -= 1.5 * dt;
+    if (I.keys.KeyW || I.keys.ArrowUp) st.dist = Math.max(2.5, st.dist - 10 * dt);
+    if (I.keys.KeyS || I.keys.ArrowDown) st.dist = Math.min(160, st.dist + 10 * dt);
+    if (I.keys.KeyQ) st.height = Math.max(0.4, st.height - 6 * dt);
+    if (I.keys.KeyE) st.height = Math.min(140, st.height + 6 * dt);
+    if (I.mouse.left) { st.yaw -= I.mouse.dx * 0.005; st.height = Math.max(0.4, st.height + I.mouse.dy * 0.03); }
+    I.mouse.dx = 0; I.mouse.dy = 0;
+    const cx = st.tx + Math.sin(st.yaw) * st.dist, cz = st.tz + Math.cos(st.yaw) * st.dist, cy = st.ty + st.height;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(st.tx, st.ty, st.tz);
+    camera.fov += (st.fov - camera.fov) * Math.min(1, dt * 12);
+    camera.updateProjectionMatrix();
+    syncSun();
+    NC.particles.update(dt);
+    if (NC.Fireworks) NC.Fireworks.update(dt);
+    if (!G.holdRender) renderFrame(dt);
+    if (st.shot) {
+      st.shot = false;
+      try {
+        const c = document.createElement('canvas');
+        c.width = renderer.domElement.width; c.height = renderer.domElement.height;
+        c.getContext('2d').drawImage(renderer.domElement, 0, 0);
+        const url = c.toDataURL('image/png');
+        const a = document.createElement('a');
+        const d = new Date();
+        a.href = url; a.download = 'xingcheng-photo-' + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '-' + ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + ('0' + d.getSeconds()).slice(-2) + '.png';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        const fl = $('photoFlash');
+        if (fl) { fl.style.opacity = '0.85'; setTimeout(function () { fl.style.opacity = '0'; }, 110); }
+        if (NC.Life && NC.Life.photoDone) NC.Life.photoDone();
+        NC.audio.cash();
+        if ($('photoTip')) $('photoTip').textContent = '已保存照片到下载目录 · 共拍摄 ' + (NC.Life ? NC.Life.P.photoCount : 1) + ' 张';
+      } catch (e) { if ($('photoTip')) $('photoTip').textContent = '保存失败：' + e.message; }
+    }
   }
   function renderShop() {
     const s = shopOpen; if (!s) return;
@@ -1775,7 +1949,7 @@
     $('phoneWanted').textContent = G.wanted > 0 ? '★'.repeat(G.wanted) : '无';
     $('phoneCash').textContent = '$' + player.money.toLocaleString('en-US');
     $('phoneWeapon').textContent = WEAPONS[player.weapon].name + (player.weapon === 'fist' ? '' : ' · ' + player.mag[player.weapon] + '/' + player.ammo[player.weapon]);
-    if ($('phoneHomies')) $('phoneHomies').textContent = G.peds.filter(p => p.homie && !p.dead).length + ' / ' + (NC.Jobs ? NC.Jobs.homieCap() : 4);
+    if ($('phoneHomies')) { const hn = G.peds.filter(p => p.homie && !p.dead).length; $('phoneHomies').textContent = hn + ' / ' + (NC.Jobs ? NC.Jobs.homieCap() : 4) + (hn ? (G.homieMode === 'hold' ? ' · 驻守' : ' · 跟随') : ''); }
     if (NC.Jobs && $('phoneLevel')) $('phoneLevel').textContent = 'Lv.' + NC.Jobs.level() + ' · ' + NC.Jobs.rep();
     if (NC.Events && $('phoneCollect')) $('phoneCollect').textContent = NC.Events.collectCount() + ' / ' + NC.Events.collectTotal();
     if (NC.Economy && $('phoneAsset')) $('phoneAsset').textContent = '车库 ' + NC.Economy.P.cars.length + ' · ' + (NC.Economy.P.house >= 0 ? NC.Economy.HOUSES[NC.Economy.P.house].name.split(' · ')[0] : '无房产');
@@ -1784,6 +1958,7 @@
       for (const d of NC.Landmarks.DEFS) if (d.kind !== 'service' && NC.Landmarks.P.done[d.id]) n++;
       $('phoneLm').textContent = n + ' / 7';
     }
+    if (NC.Life && $('phoneAch')) $('phoneAch').textContent = NC.Life.count() + ' / ' + NC.Life.ACH.length;
     if (NC.Jobs && $('phoneJob')) {
       const jh = NC.Jobs.hud(), aj = NC.Jobs.active();
       $('phoneJob').textContent = jh ? jh.name + ' · ' + jh.text : (aj ? aj.def.name : '自由模式 · 按 J 接单');
@@ -1886,7 +2061,7 @@
     const c = player.car;
     if (!c) return;
     if (NC.Economy) NC.Economy.syncCurrent();
-    c.driver = 'none'; c.ai = null; c.throttle = 0; c.brake = 0; c.handbrake = true; c.steerInput = 0;
+    c.driver = 'none'; c.ai = null; c.throttle = 0; c.brake = 0; c.handbrake = true; c.steerInput = 0; c.boost = 0;
     const lx = Math.cos(c.angle), lz = -Math.sin(c.angle);
     let px = c.x + lx * 2.15, pz = c.z + lz * 2.15;
     if (NC.hitAABB(px, pz, 0.5)) { px = c.x - lx * 2.15; pz = c.z - lz * 2.15; }
@@ -1905,6 +2080,8 @@
   function addWanted(n) {
     if (G.state !== 'play') return;
     G.wanted = Math.min(WANTED_MAX, G.wanted + n);
+    G.peakWanted = Math.max(G.peakWanted || 0, G.wanted);
+    G.bribed = false;
     G.heat = Math.max(G.heat, 10 + G.wanted * 3);
   }
   G.addWanted = addWanted;
@@ -1925,15 +2102,29 @@
     }
     if (!near) for (const p of G.peds) { if (!p.dead && (p.isCop || p.mil) && Math.hypot(p.x - player.x, p.z - player.z) < 55) { near = true; break; } }
     G.copNear = near;
+    G.stealth = false;
     if (near) G.heat = Math.max(G.heat, 5);
     else {
-      G.heat -= dt * 1.7;
+      // 藏匿加速：躲在室内或远离警力的隐蔽处时热度下降更快
+      const hideK = insideCell ? 4.2 : 2.5;
+      if (insideCell) G.stealth = true;
+      G.heat -= dt * hideK;
       if (G.heat <= 0) {
         G.wanted--;
         G.heat = G.wanted > 0 ? 13 : 0;
         notify(G.wanted > 0 ? '通缉等级下降 · 剩余 ' + G.wanted + ' 星' : '已甩掉警察', '#8be9ff');
         if (G.wanted < 6) clearArmy();
-        if (G.wanted === 0) clearPolice();
+        if (G.wanted === 0) {
+          clearPolice();
+          const pk = G.peakWanted || 1;
+          if (pk >= 2 && !G.bribed && G.state === 'play') {
+            const bounty = pk * 120;
+            player.money += bounty;
+            if (NC.Jobs && NC.Jobs.addXp) { NC.Jobs.addXp(pk * 25); NC.Jobs.P.rep += pk * 20; }
+            notify('成功甩警赏金 · ' + pk + ' 星追捕逃脱 +$' + bounty, '#7dffb2');
+          }
+          G.peakWanted = 0; G.bribed = false;
+        }
       }
     }
     const cfg = wantedCfg();
@@ -2279,6 +2470,11 @@
       if (p.dead && p.byPlayer && !p._dropped) {
         p._dropped = true;
         dropCash(p.x, p.z, cashDropValue(p));
+        if (p.gang || p.mil || p.isCop) {
+          const r = Math.random();
+          if (r < 0.32) dropItem(p.x + 0.7, p.z + 0.4, 'ammo');
+          else if (r < 0.62) dropItem(p.x + 0.7, p.z + 0.4, 'medkit');
+        }
       }
       if (p.dead && p.homie && !p._deadNote) { p._deadNote = true; notify('小弟倒下了！', '#ff8b6b'); }
       if (p.remove) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); G.peds.splice(i, 1); continue; }
@@ -2425,9 +2621,24 @@
       p.mesh.position.y = 1.05 + Math.sin(G.time * 3 + p.x * 0.3) * 0.16;
       const dx = fx - p.x, dz = fz - p.z;
       if (dx * dx + dz * dz < r * r) {
-        player.money += p.val;
-        notify('拾取现金 +$' + p.val, '#7dffb2');
-        NC.audio.cash();
+        if (p.kind === 'ammo') {
+          const k = player.weapon === 'fist' ? 'pistol' : player.weapon;
+          const w = WEAPONS[k];
+          const add = w.throwable ? 2 : (w.rocket ? 3 : (w.mag || 12) * 2);
+          if (k !== 'pistol') player.owned[k] = true;
+          player.ammo[k] = Math.min(400, (player.ammo[k] || 0) + add);
+          notify('拾取弹药 · ' + w.name + ' +' + add + ' 发', '#ffd84a');
+          NC.audio.ok();
+        } else if (p.kind === 'medkit') {
+          if (player.hp >= 99) continue;
+          player.hp = Math.min(100, player.hp + 35); player.regenT = 0;
+          notify('拾取医疗包 · 体力 +35', '#ff7d8a');
+          NC.audio.ok();
+        } else {
+          player.money += p.val;
+          notify('拾取现金 +$' + p.val, '#7dffb2');
+          NC.audio.cash();
+        }
         NC.particles.ring(p.x, 1.3, p.z, 0.35, 1, 0.6, 12);
         if (p.temp) { scene.remove(p.mesh); G.pickups.splice(i, 1); continue; }
         p.taken = true; p.mesh.visible = false; p.respawnT = 40;
@@ -2714,12 +2925,12 @@
       mctx.lineWidth = 2.6; mctx.strokeStyle = 'rgba(6,10,18,0.85)'; mctx.strokeText(l.t, q[0], q[1]);
       mctx.fillStyle = l.kind === 1 ? 'rgba(160,230,255,0.95)' : 'rgba(255,244,220,0.95)'; mctx.fillText(l.t, q[0], q[1]);
     }
-    // 现金
-    mctx.fillStyle = '#3ddc84';
+    // 现金与物资掉落
     for (const pk of G.pickups) {
       if (pk.taken) continue;
       const q = w2s(pk.x, pk.z);
       if (q[0] < -4 || q[0] > S + 4 || q[1] < -4 || q[1] > S + 4) continue;
+      mctx.fillStyle = pk.kind === 'ammo' ? '#ffd84a' : pk.kind === 'medkit' ? '#ff5d73' : '#3ddc84';
       mctx.fillRect(q[0] - 1.6, q[1] - 1.6, 3.2, 3.2);
     }
     for (const sp of SHOPS) {
@@ -2788,6 +2999,15 @@
     if (NC.Economy && NC.Economy.P.house >= 0) {
       const hs = NC.Economy.HOUSES[NC.Economy.P.house];
       if (hs) dot(hs.x, hs.z, '#7dffb2', 4.2);
+    }
+    if (NC.Life) {
+      for (const z of NC.Life.ZONES) {
+        const q = w2s(z.x, z.z);
+        if (q[0] < -10 || q[0] > S + 10 || q[1] < -10 || q[1] > S + 10) continue;
+        mctx.fillStyle = NC.Life.P.territories[z.id] ? 'rgba(125,255,178,0.35)' : 'rgba(255,59,92,0.35)';
+        mctx.strokeStyle = NC.Life.P.territories[z.id] ? '#7dffb2' : '#ff3b5c'; mctx.lineWidth = 1;
+        mctx.fillRect(q[0] - 7, q[1] - 7, 14, 14); mctx.strokeRect(q[0] - 7, q[1] - 7, 14, 14);
+      }
     }
     if (NC.Landmarks) {
       for (const s of NC.Landmarks.spots()) {
@@ -2888,7 +3108,7 @@
       const v = player.car;
       $('modeTag').textContent = '驾驶 · ' + v.spec.name;
       $('speedNum').textContent = Math.round(Math.abs(v.speed) * 3.6);
-      $('carName').textContent = v.spec.name + (v.hp < v.spec.hp * 0.4 ? ' · 车损严重' : '');
+      $('carName').textContent = v.spec.name + (v.type !== 'tank' && v.type !== 'apc' ? ' · 氮气 ' + Math.round(v.nitro || 0) + '%' : '') + (v.hp < v.spec.hp * 0.4 ? ' · 车损严重' : '');
     } else if (insideCell) {
       const lx = player.x - insideCell.cx, lz = player.z - insideCell.cz, c = insideCell.counter;
       const nearExit = lz > insideCell.RZ - 1.5 && Math.abs(lx) < 1.35;
@@ -2902,7 +3122,7 @@
       const homieN = G.peds.filter(p => p.homie && !p.dead).length;
       const canRecruit = G.state === 'play' && !G.panelOpen && homieN < (NC.Jobs ? NC.Jobs.homieCap() : 4) ? recruitablePeds(18).length : 0;
       const lmh = G.state === 'play' && !G.panelOpen && NC.Landmarks ? NC.Landmarks.hint() : null;
-      $('modeTag').textContent = canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : lmh ? lmh.hint : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
+      $('modeTag').textContent = G.wanted > 0 && G.stealth ? '藏匿中 · 热度 ' + Math.round(Math.max(0, G.heat)) : canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : lmh ? lmh.hint : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
       $('speedNum').textContent = Math.round(player.speed * 3.6);
       $('carName').textContent = nd ? '入口 · ' + nd.name : ns ? '商店 · ' + ns.name : '步行';
     }
@@ -3134,6 +3354,11 @@
       return;
     }
     if (G.state !== 'play') return;
+    if (G.photoMode) {
+      if (code === 'KeyO' || code === 'Escape') togglePhoto();
+      else if (code === 'Space') { if (photoSt) photoSt.shot = true; }
+      return;
+    }
     if (G.dialogOpen) {
       // 剧情对话中：E / 回车 / 空格 / F 推进对话，其余按键屏蔽
       if (code === 'KeyE' || code === 'Enter' || code === 'Space' || code === 'KeyF') { if (NC.Story) NC.Story.advance(); }
@@ -3156,6 +3381,10 @@
     else if (code === 'KeyK') { if (!(NC.Events && NC.Events.interact()) && NC.Landmarks) NC.Landmarks.interact(); }
     else if (code === 'KeyL') openEconBoard();
     else if (code === 'KeyM') openLandmarkBoard();
+    else if (code === 'KeyU') cycleHomieMode();
+    else if (code === 'KeyB') bribePolice();
+    else if (code === 'KeyC') doRoll();
+    else if (code === 'KeyO') togglePhoto();
     else if (code === 'KeyQ') cycleWeapon(-1);
     else if (code === 'KeyE') {
       if (insideCell) insideInteract(insideCell);
@@ -3195,6 +3424,7 @@
     updateSignals();
     { const sp = W().spinners; for (let i = 0; i < sp.length; i++) sp[i].obj.rotation[sp[i].axis] += sp[i].speed * dt; }
 
+    if (G.photoMode) { updatePhoto(dt); return; }
     if (G.state === 'menu') {
       updateVehicles(dt);
       updatePeds(dt);
@@ -3242,6 +3472,7 @@
     if (NC.Events) NC.Events.update(dt);
     if (NC.Economy) NC.Economy.update(dt);
     if (NC.Landmarks) NC.Landmarks.update(dt);
+    if (NC.Life) NC.Life.update(dt);
     if (!insideCell) {
       const aj = NC.Jobs && NC.Jobs.active();
       if (aj && !aj.legacy) { missionMark.visible = false; deliveryMark.visible = false; NC.Jobs.update(dt); }
@@ -3285,7 +3516,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, life: NC.Life, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);
