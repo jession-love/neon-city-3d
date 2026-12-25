@@ -251,6 +251,7 @@
     initJobs();
     initEvents();
     initEconomy();
+    initLandmarks();
     const lb = $('loadBtn');
     if (lb && NC.Economy && NC.Economy.hasSave()) {
       lb.classList.remove('hidden');
@@ -343,10 +344,13 @@
     if (player.ch) rebuildPlayerMesh(); else if (player.mesh) NC.setHumanWeapon(player.mesh, 'pistol');
     if (player.ch) player.ch.setWeapon('pistol');
     if (G.heli) { scene.remove(G.heli.mesh); G.heli = null; }
-    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false;
+    G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false; G.lmBoardOpen = false; G.foodBuff = 0;
     if ($('shop')) $('shop').classList.add('hidden');
     if ($('jobBoard')) $('jobBoard').classList.add('hidden');
     if ($('econBoard')) $('econBoard').classList.add('hidden');
+    if ($('lmBoard')) $('lmBoard').classList.add('hidden');
+    if ($('lmBar')) $('lmBar').classList.add('hidden');
+    if (NC.Landmarks) NC.Landmarks.resetActive();
     if ($('phone')) $('phone').classList.add('hidden');
     if ($('wheel')) $('wheel').classList.add('hidden');
     if (NC.Jobs) NC.Jobs.resetActive();
@@ -1637,6 +1641,58 @@
     h += '<button class="pclose" id="econClose">关闭</button>';
     el.innerHTML = h;
   }
+  // ============================================================ 核心地标玩法 / 地标地图
+  function initLandmarks() {
+    if (!NC.Landmarks) return;
+    NC.Landmarks.init({
+      G: G, player: player, cam: cam, camera: camera, NC: NC, scene: scene, notify: notify,
+      audio: NC.audio, freeSpot: freeSpot, exitCar: exitCar, clearPolice: clearPolice,
+      snapCamera: snapCamera,
+      setBusy: function () { return !!G.dialogOpen || !!(NC.Story && NC.Story.active()); },
+    });
+    const el = $('lmPanel');
+    if (el) el.addEventListener('click', function (e) {
+      const t = e.target; if (!t || !t.getAttribute) return;
+      if (t.id === 'lmClose') { closeLandmarkBoard(); return; }
+      const go = t.getAttribute('data-lmgo');
+      if (go) {
+        const fee = t.getAttribute('data-lmfee') ? parseInt(t.getAttribute('data-lmfee'), 10) : 80;
+        if (player.money < fee) { notify('现金不足 · 快速前往需要 $' + fee, '#ff8b6b'); return; }
+        if (NC.Landmarks.teleportTo(go)) { player.money -= fee; closeLandmarkBoard(); }
+      }
+    });
+  }
+  function openLandmarkBoard() {
+    if (G.state !== 'play' || G.dialogOpen || !NC.Landmarks) return;
+    G.panelOpen = true; G.lmBoardOpen = true;
+    if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (e) {} }
+    NC.audio.ui(); renderLandmarkBoard();
+    $('lmBoard').classList.remove('hidden');
+  }
+  function closeLandmarkBoard() {
+    G.lmBoardOpen = false; G.panelOpen = false;
+    $('lmBoard').classList.add('hidden');
+    if (G.state === 'play') requestLock();
+  }
+  function renderLandmarkBoard() {
+    const el = $('lmPanel'); if (!el || !NC.Landmarks) return;
+    const L = NC.Landmarks, fx = G.focusX(), fz = G.focusZ();
+    let done = 0;
+    for (const d of L.DEFS) if (d.kind !== 'service' && L.P.done[d.id]) done++;
+    let h = '<h3>长沙地标地图 <span style="font-size:12px;color:#8be9ff">M 关闭</span></h3>';
+    h += '<div class="psub">走近地标光柱按 K 参与专属玩法 · 也可付费快速前往</div>';
+    h += '<div class="jstats"><span>现金 $' + player.money.toLocaleString('en-US') + '</span><span>地标体验 ' + done + ' / 7</span><span>提示：光柱变暗表示冷却中</span></div>';
+    for (const s of L.spots()) {
+      const d = s.def, dist = Math.round(Math.hypot(s.x - fx, s.z - fz));
+      const cd = Math.ceil(L.cdLeft(d.id)), fee = d.kind === 'service' ? 40 : 80;
+      const n = L.P.done[d.id] || 0;
+      h += '<div class="jitem"><div><div class="jname"><span class="jtag">' + (d.kind === 'service' ? '城市服务' : '地标玩法') + '</span>' + d.name + (n ? ' · 已体验 ' + n + ' 次' : '') + '</div>'
+        + '<div class="jmeta">' + d.desc + (d.pay ? ' · 奖励 $' + d.pay + ' / 经验 +' + d.xp : '') + ' · 距离 ' + dist + ' 米' + (cd > 0 ? ' · 冷却 ' + cd + 's' : '') + '</div></div>'
+        + '<button data-lmgo="' + d.id + '" data-lmfee="' + fee + '"' + (player.money < fee || (NC.Story && NC.Story.active()) ? ' disabled' : '') + '>前往 $' + fee + '</button></div>';
+    }
+    h += '<button class="pclose" id="lmClose">关闭</button>';
+    el.innerHTML = h;
+  }
   function renderShop() {
     const s = shopOpen; if (!s) return;
     let items = [];
@@ -1723,6 +1779,11 @@
     if (NC.Jobs && $('phoneLevel')) $('phoneLevel').textContent = 'Lv.' + NC.Jobs.level() + ' · ' + NC.Jobs.rep();
     if (NC.Events && $('phoneCollect')) $('phoneCollect').textContent = NC.Events.collectCount() + ' / ' + NC.Events.collectTotal();
     if (NC.Economy && $('phoneAsset')) $('phoneAsset').textContent = '车库 ' + NC.Economy.P.cars.length + ' · ' + (NC.Economy.P.house >= 0 ? NC.Economy.HOUSES[NC.Economy.P.house].name.split(' · ')[0] : '无房产');
+    if (NC.Landmarks && $('phoneLm')) {
+      let n = 0;
+      for (const d of NC.Landmarks.DEFS) if (d.kind !== 'service' && NC.Landmarks.P.done[d.id]) n++;
+      $('phoneLm').textContent = n + ' / 7';
+    }
     if (NC.Jobs && $('phoneJob')) {
       const jh = NC.Jobs.hud(), aj = NC.Jobs.active();
       $('phoneJob').textContent = jh ? jh.name + ' · ' + jh.text : (aj ? aj.def.name : '自由模式 · 按 J 接单');
@@ -2426,8 +2487,9 @@
     player.hitCd = Math.max(0, player.hitCd - dt);
     G.pedCd = Math.max(0, G.pedCd - dt);
     G.dmgFlash = Math.max(0, G.dmgFlash - dt * 1.9);
+    if (G.foodBuff > 0) G.foodBuff = Math.max(0, G.foodBuff - dt);
     if (player.regenT > 0) player.regenT -= dt;
-    else if (player.hp > 0 && player.hp < 100) player.hp = Math.min(100, player.hp + 6 * dt);
+    else if (player.hp > 0 && player.hp < 100) player.hp = Math.min(100, player.hp + (G.foodBuff > 0 ? 11 : 6) * dt);
   }
 
   // ============================================================ 镜头
@@ -2727,6 +2789,16 @@
       const hs = NC.Economy.HOUSES[NC.Economy.P.house];
       if (hs) dot(hs.x, hs.z, '#7dffb2', 4.2);
     }
+    if (NC.Landmarks) {
+      for (const s of NC.Landmarks.spots()) {
+        const q = w2s(s.x, s.z);
+        if (q[0] < -6 || q[0] > S + 6 || q[1] < -6 || q[1] > S + 6) continue;
+        const c = '#' + ('000000' + s.def.color.toString(16)).slice(-6);
+        mctx.strokeStyle = c; mctx.lineWidth = 1.6;
+        mctx.beginPath(); mctx.arc(q[0], q[1], 4.2, 0, 7); mctx.stroke();
+        mctx.fillStyle = c; mctx.beginPath(); mctx.arc(q[0], q[1], 1.7, 0, 7); mctx.fill();
+      }
+    }
     for (const pd of G.peds) { if (!pd.dead && pd.isCop) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff8844'; mctx.fillRect(q[0] - 2, q[1] - 2, 4, 4); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.gang) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff2d4d'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.mil) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#e83a2a'; mctx.fillRect(q[0] - 3, q[1] - 3, 6, 6); mctx.strokeStyle = '#fff'; mctx.lineWidth = 0.8; mctx.strokeRect(q[0] - 3, q[1] - 3, 6, 6); } } }
@@ -2829,7 +2901,8 @@
       const ns = G.state === 'play' && !G.panelOpen ? nearestShop() : null;
       const homieN = G.peds.filter(p => p.homie && !p.dead).length;
       const canRecruit = G.state === 'play' && !G.panelOpen && homieN < (NC.Jobs ? NC.Jobs.homieCap() : 4) ? recruitablePeds(18).length : 0;
-      $('modeTag').textContent = canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
+      const lmh = G.state === 'play' && !G.panelOpen && NC.Landmarks ? NC.Landmarks.hint() : null;
+      $('modeTag').textContent = canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : lmh ? lmh.hint : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
       $('speedNum').textContent = Math.round(player.speed * 3.6);
       $('carName').textContent = nd ? '入口 · ' + nd.name : ns ? '商店 · ' + ns.name : '步行';
     }
@@ -2872,6 +2945,15 @@
         $('eventText').textContent = '[' + eh.name + '] ' + eh.text + ' · ' + eh.dist + ' 米 · 剩余 ' + Math.ceil(eh.timer) + ' 秒';
         $('eventFill').style.width = NC.clamp(eh.timer / eh.maxTimer * 100, 0, 100) + '%';
       } else eb.classList.add('hidden');
+    }
+    const lb = $('lmBar');
+    if (lb) {
+      const lh = NC.Landmarks && NC.Landmarks.hud();
+      if (lh) {
+        lb.classList.remove('hidden');
+        $('lmText').textContent = '[' + lh.name + '] ' + lh.text;
+        $('lmFill').style.width = '100%';
+      } else lb.classList.add('hidden');
     }
     const de = $('district'); if (de) de.textContent = insideCell ? '室内 · ' + insideCell.name : districtName(G.focusX(), G.focusZ());
     const ei = $('envInfo');
@@ -3057,7 +3139,8 @@
       if (code === 'KeyE' || code === 'Enter' || code === 'Space' || code === 'KeyF') { if (NC.Story) NC.Story.advance(); }
       return;
     }
-    if (G.panelOpen) { if (code === 'Escape') { if (G.jobBoardOpen) closeJobBoard(); else if (G.econOpen) closeEconBoard(); else closeShop(); } return; }
+    if (G.panelOpen) { if (code === 'Escape') { if (G.jobBoardOpen) closeJobBoard(); else if (G.econOpen) closeEconBoard(); else if (G.lmBoardOpen) closeLandmarkBoard(); else closeShop(); } return; }
+    if (code === 'Escape' && NC.Landmarks && NC.Landmarks.cinematic()) { NC.Landmarks.cancelCine(); return; }
     if (code === 'KeyF') toggleCar();
     else if (code === 'KeyR') { if (player.onFoot) startReload(); }
     else if (code === 'Backspace') { resetGame(); snapCamera(); if (NC.Story) NC.Story.start(); notify('已重新开始', '#9fe8ff'); requestLock(); }
@@ -3070,8 +3153,9 @@
     else if (code === 'Digit6') selectWeapon('grenade');
     else if (code === 'KeyH') recruitHomie();
     else if (code === 'KeyJ') openJobBoard();
-    else if (code === 'KeyK') { if (NC.Events) NC.Events.interact(); }
+    else if (code === 'KeyK') { if (!(NC.Events && NC.Events.interact()) && NC.Landmarks) NC.Landmarks.interact(); }
     else if (code === 'KeyL') openEconBoard();
+    else if (code === 'KeyM') openLandmarkBoard();
     else if (code === 'KeyQ') cycleWeapon(-1);
     else if (code === 'KeyE') {
       if (insideCell) insideInteract(insideCell);
@@ -3133,6 +3217,14 @@
       updateHud();
       return;
     }
+    if (NC.Landmarks && NC.Landmarks.cinematic()) {
+      NC.Landmarks.update(dt);
+      NC.particles.update(dt);
+      animateMarkers(dt);
+      syncSun(); updateHud();
+      if (!G.holdRender) renderFrame(dt);
+      return;
+    }
 
     if (!G.dialogOpen) { if (player.onFoot) updatePlayerFoot(dt); else updatePlayerCar(dt); }
     updateVehicles(dt);
@@ -3149,6 +3241,7 @@
     updatePickups(dt);
     if (NC.Events) NC.Events.update(dt);
     if (NC.Economy) NC.Economy.update(dt);
+    if (NC.Landmarks) NC.Landmarks.update(dt);
     if (!insideCell) {
       const aj = NC.Jobs && NC.Jobs.active();
       if (aj && !aj.legacy) { missionMark.visible = false; deliveryMark.visible = false; NC.Jobs.update(dt); }
@@ -3192,7 +3285,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);
