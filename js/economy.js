@@ -18,6 +18,42 @@
   function priceUpgrade(k) { return { paint: 150, tires: 380, nitro: 620, armor: 950 }[k] || 0; }
   function priceRepair(c) { return Math.max(40, Math.round((1 - c.hp / c.maxHp) * 260)); }
 
+  function ensureModParts(v, S) {
+    let m = v.mesh.userData.modParts;
+    if (m) return m;
+    const root = new THREE.Group(); v.mesh.add(root);
+    // 尾翼（碳纤维）
+    const spoiler = new THREE.Group();
+    const sMat = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.32, metalness: 0.7 });
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(S.w * 0.92, 0.09, 0.42), sMat);
+    wing.position.set(0, 0.98, -S.l * 0.42); spoiler.add(wing);
+    for (const sx of [-S.w * 0.28, S.w * 0.28]) {
+      const st = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.22), sMat);
+      st.position.set(sx, 0.8, -S.l * 0.42); spoiler.add(st);
+    }
+    root.add(spoiler);
+    // 防撞杠
+    const bull = new THREE.Group();
+    const bMat = new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.45, metalness: 0.85 });
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(S.w * 0.95, 0.24, 0.22), bMat);
+    bar.position.set(0, 0.48, S.l * 0.5); bull.add(bar);
+    const bar2 = bar.clone(); bar2.position.y = 0.74; bull.add(bar2);
+    root.add(bull);
+    // 底盘霓虹灯
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(S.w * 1.25, S.l * 1.1),
+      new THREE.MeshBasicMaterial({ color: 0x8be9ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+    under.rotation.x = -Math.PI / 2; under.position.y = 0.08; root.add(under);
+    // 氮气尾焰（驾驶时由 main.js 控制）
+    const flames = new THREE.Group();
+    for (const fx of [-S.w * 0.22, S.w * 0.22]) {
+      const f = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.2, 10),
+        new THREE.MeshBasicMaterial({ color: 0x5ac8ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      f.rotation.x = -Math.PI / 2; f.position.set(fx, 0.34, -S.l * 0.56); flames.add(f);
+    }
+    flames.visible = false; root.add(flames);
+    v.mesh.userData.modParts = { root: root, spoiler: spoiler, bull: bull, under: under, flames: flames };
+    return v.mesh.userData.modParts;
+  }
   function applyUpgrade(v, upg) {
     if (!v || v.dead) return;
     const S = NC.CAR_SPECS[v.type];
@@ -29,6 +65,11 @@
     if (v.upg.nitro) { v.spec.vmax = Math.round(S.vmax * 1.16); v.spec.acc = Math.round(S.acc * 1.22); }
     if (v.upg.armor) { v.spec.hp = Math.round(S.hp * 1.55); v.maxHp = v.spec.hp; }
     if (typeof v.upg.color === 'number' && v.mesh.userData.paint) v.mesh.userData.paint.color.setHex(v.upg.color);
+    const mp = ensureModParts(v, S), moto = v.type === 'moto' || v.type === 'tank' || v.type === 'apc';
+    mp.spoiler.visible = !!v.upg.nitro && !moto;
+    mp.bull.visible = !!v.upg.armor && !moto;
+    mp.under.visible = !!v.upg.paint;
+    if (mp.under.visible) mp.under.material.color.setHex(v.upg.color || 0x8be9ff);
     v.hp = Math.min(v.spec.hp, Math.max(v.hp, v.upg.armor ? v.spec.hp : v.hp));
   }
   function makeCarEntry(type, color, upg) {
@@ -184,6 +225,7 @@
       jobs: NC.Jobs ? { level: NC.Jobs.P.level, xp: NC.Jobs.P.xp, rep: NC.Jobs.P.rep, completed: NC.Jobs.P.completed, failed: NC.Jobs.P.failed, best: NC.Jobs.P.best, jobsDone: NC.Jobs.P.jobsDone } : null,
       events: NC.Events ? { found: NC.Events.P.found, eventsDone: NC.Events.P.eventsDone, rescues: NC.Events.P.rescues, raceWins: NC.Events.P.raceWins } : null,
       econ: { cars: P.cars, house: P.house, nextId: P.nextId },
+      life: NC.Life && NC.Life.serialize ? NC.Life.serialize() : null,
     };
   }
   function save() {
@@ -212,6 +254,7 @@
         NC.Events.P.raceWins = d.events.raceWins || 0;
       }
       if (d.econ) { P.cars = d.econ.cars || []; P.house = d.econ.house || -1; P.nextId = d.econ.nextId || P.cars.length + 1; }
+      if (NC.Life && d.life) NC.Life.restore(d.life);
       starter();
       if (NC.Story && NC.Story.resume) NC.Story.resume(d.story);
       if (api.G.wanted) { api.G.wanted = 0; api.G.heat = 0; api.clearPolice(); }
@@ -238,7 +281,7 @@
     update: update, save: save, load: load, hasSave: hasSave,
     addCurrentCar: addCurrentCar, summon: summon, sell: sell, upgrade: upgrade, repair: repair,
     buyHouse: buyHouse, rest: rest, teleportHome: teleportHome,
-    applyUpgrade: applyUpgrade, syncCurrent: syncCurrent, resetActive: resetActive,
+    applyUpgrade: applyUpgrade, ensureModParts: ensureModParts, syncCurrent: syncCurrent, resetActive: resetActive,
     priceUpgrade: priceUpgrade, priceRepair: priceRepair,
   };
 })(window.NC);

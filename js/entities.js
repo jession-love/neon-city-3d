@@ -17,6 +17,7 @@
       this.ai = opts.ai || null;
       this.wallCd = 0; this.wheelSpin = 0; this.braking = false;
       this.smokeT = 0; this.fireT = 0; this.copOut = false;
+      this.nitro = 100; this.boost = 0;
       this.sirenT = Math.random() * 3;
       this.hitFlash = 0;
       this.sync(0);
@@ -54,6 +55,8 @@
         if (vF > 0.4) vF -= acc * 1.7 * this.brake * dt;
         else if (this.reverse) vF -= acc * 0.62 * this.brake * dt;
       }
+      // 氮气推进
+      if (this.boost > 0 && this.throttle > 0) vF += (22 * this.boost) * dt;
       // 阻力
       const drag = this.handbrake ? 2.4 : 0.5;
       vF -= vF * drag * dt;
@@ -61,9 +64,11 @@
         const roll = (this.handbrake ? 9 : 2.6) * dt;
         vF -= Math.sign(vF) * Math.min(Math.abs(vF), roll);
       }
-      vF = NC.clamp(vF, -S.vmax * 0.38, S.vmax);
-      // 侧向抓地：手刹时抓地骤降 → 漂移
-      const grip = this.handbrake ? 1.5 : S.grip;
+      const vmax = S.vmax * (1 + (this.boost || 0) * 0.32);
+      vF = NC.clamp(vF, -S.vmax * 0.38, vmax);
+      // 侧向抓地：手刹时抓地骤降 → 漂移；雨天湿滑抓地力下降
+      const wet = (NC.Env && NC.Env.S && NC.Env.S.cur) ? (NC.Env.S.cur.wet || 0) : 0;
+      const grip = (this.handbrake ? 1.5 : S.grip) * (1 - wet * 0.36);
       vL -= vL * Math.min(1, grip * dt);
 
       // 转向角速度（自行车模型近似）：低速即可打满方向，高速逐渐收敛
@@ -359,28 +364,32 @@
           if (d < fd) { fd = d; foe = p; }
         }
       }
+      const hold = !!this.holdMode;
+      if (hold) { if (this.holdX === undefined) { this.holdX = this.x; this.holdZ = this.z; } }
+      const ax = hold ? this.holdX : tx, az = hold ? this.holdZ : tz;
+      const adx = ax - this.x, adz = az - this.z, ad = Math.hypot(adx, adz) || 1;
       let moving = false, run = false;
       if (foe) {
         const ex = foe.x - this.x, ez = foe.z - this.z, ed = Math.hypot(ex, ez) || 1;
         this.angle = NC.angleTo(this.angle, Math.atan2(ex, ez), dt * 10);
-        if (ed > 16) {
+        if (ed > 16 && !hold) {
           const sp = 6.0, nx = this.x + ex / ed * sp * dt, nz = this.z + ez / ed * sp * dt;
           if (!NC.hitAABB(nx, this.z, 0.45) && !NC.inWater(nx, this.z)) this.x = nx;
           if (!NC.hitAABB(this.x, nz, 0.45) && !NC.inWater(this.x, nz)) this.z = nz;
           this.phase += sp * dt * 2.6; moving = true; run = true;
         }
-      } else if (dist > 5.5) {
-        this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 9);
-        const sp = dist > 14 ? 6.4 : 4.6;
-        const nx = this.x + dx / dist * sp * dt, nz = this.z + dz / dist * sp * dt;
+      } else if ((hold && ad > 1.2) || (!hold && dist > 5.5)) {
+        this.angle = NC.angleTo(this.angle, Math.atan2(adx, adz), dt * 9);
+        const sp = !hold && ad > 14 ? 6.4 : 4.6;
+        const nx = this.x + adx / ad * sp * dt, nz = this.z + adz / ad * sp * dt;
         if (!NC.hitAABB(nx, this.z, 0.45) && !NC.inWater(nx, this.z)) this.x = nx;
         if (!NC.hitAABB(this.x, nz, 0.45) && !NC.inWater(this.x, nz)) this.z = nz;
-        this.phase += sp * dt * 2.4; moving = true; run = dist > 14;
+        this.phase += sp * dt * 2.4; moving = true; run = !hold && ad > 14;
       } else {
         this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 6);
       }
-      // 掉队太远：瞬移到玩家附近（避免被建筑卡死永远跟不上）
-      if (dist > 75) {
+      // 掉队太远：瞬移到玩家附近（避免被建筑卡死永远跟不上；驻守模式不瞬移）
+      if (!hold && dist > 75) {
         for (let k = 0; k < 10; k++) {
           const a = Math.random() * 6.283, r = 5 + Math.random() * 5;
           const x = tx + Math.cos(a) * r, z = tz + Math.sin(a) * r;
