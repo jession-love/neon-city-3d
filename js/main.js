@@ -50,7 +50,7 @@
     ch: null, reloadT: 0, reloadMax: 0, bloom: 0, shootAnimT: 0, jumpAnimT: 0, gunKick: 0,
     cfg: Object.assign({}, PLAYER_CFG),
   };
-  const cam = NC.cam = { yaw: Math.PI / 2 - 0.3, pitch: 0.22, x: 0, y: 3, z: 0, manualT: 0, kickP: 0, kickY: 0 };
+  const cam = NC.cam = { yaw: Math.PI / 2 - 0.3, pitch: 0.22, x: 0, y: 3, z: 0, dist: 0, manualT: 0, kickP: 0, kickY: 0 };
   let insideCell = null;   // 当前所在室内单元（null = 室外）
   let muzzleLight = null;
 
@@ -878,7 +878,7 @@
       }
     }
     if (player.punchT > 0) player.punchT = Math.max(0, player.punchT - dt);
-    if (player.aiming) player.angle = NC.angleTo(player.angle, cam.yaw, dt * 14);
+    if (player.aiming) player.angle = NC.angleTo(player.angle, cam.yaw, dt * 24);
     // 跳跃
     const gh = insideCell ? 0.035 : NC.groundH(player.x, player.z);
     if (player.jump) {
@@ -2908,6 +2908,7 @@
   function snapCamera() {
     const p = computeCamPos();
     cam.x = p.x; cam.y = p.y; cam.z = p.z;
+    cam.dist = Math.hypot(p.x - p.tx, p.y - p.ty, p.z - p.tz);
     camera.position.set(cam.x, cam.y, cam.z);
     camera.lookAt(p.tx, p.ty, p.tz);
   }
@@ -2972,13 +2973,23 @@
     }
     I.mouse.dx = 0; I.mouse.dy = 0;
     const p = computeCamPos();
-    const k = 1 - Math.exp(-dt * 16);
-    cam.x += (p.x - cam.x) * k; cam.y += (p.y - cam.y) * k; cam.z += (p.z - cam.z) * k;
-    // 平滑后的相机位置再做一次遮挡检测：贴墙、拐角时镜头不再穿进建筑
-    const h2 = camRay(p.tx, p.ty, p.tz, cam.x, cam.y, cam.z);
-    if (h2 < 1) {
-      const kk = Math.max(0.05, h2 - 0.04);
-      cam.x = p.tx + (cam.x - p.tx) * kk; cam.y = p.ty + (cam.y - p.ty) * kk; cam.z = p.tz + (cam.z - p.tz) * kk;
+    // 视角旋转零延迟：相机始终在「目标点 + 当前朝向 × 距离」上，鼠标一动手就立刻转过去；
+    // 只对镜头距离做平滑（贴墙收近快、离开恢复慢），避免碰撞收放时镜头瞬移，也不会再拖慢转向
+    const odx = p.x - p.tx, ody = p.y - p.ty, odz = p.z - p.tz;
+    const dNow = Math.hypot(odx, ody, odz) || 0.001;
+    if (!(cam.dist > 0)) cam.dist = dNow;
+    if (Math.abs(cam.dist - dNow) < 0.004) cam.dist = dNow;
+    else cam.dist += (dNow - cam.dist) * (1 - Math.exp(-dt * (dNow < cam.dist ? 36 : 9)));
+    const ds = cam.dist / dNow;
+    cam.x = p.tx + odx * ds; cam.y = p.ty + ody * ds; cam.z = p.tz + odz * ds;
+    // 仅在距离平滑“外扩恢复”时相机可能越过遮挡，补一次射线检测（贴墙、拐角不穿模）
+    if (cam.dist > dNow + 0.004) {
+      const h2 = camRay(p.tx, p.ty, p.tz, cam.x, cam.y, cam.z);
+      if (h2 < 1) {
+        const kk = Math.max(0.05, h2 - 0.04);
+        cam.x = p.tx + (cam.x - p.tx) * kk; cam.y = p.ty + (cam.y - p.ty) * kk; cam.z = p.tz + (cam.z - p.tz) * kk;
+        cam.dist = Math.hypot(cam.x - p.tx, cam.y - p.ty, cam.z - p.tz);
+      }
     }
     if (cam.y < 0.55) cam.y = 0.55;
     if (insideCell) {
