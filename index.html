@@ -279,7 +279,7 @@
   <div class="hud-bl">
     <div class="row"><span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>开火</span><span><b>右键</b>举枪</span><span><b>R</b>换弹</span></div>
     <div class="row"><span><b>F</b>上下车 / 抢车</span><span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头互动 / 地标</span><span><b>L</b>车库 / 资产</span><span><b>M</b>地标地图</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑 / 氮气</span><span><b>C</b>翻滚</span><span><b>B</b>贿赂消星</span><span><b>U</b>小弟驻守</span><span><b>1-6 / 滚轮</b>武器</span><span><b>Tab</b>武器轮盘</span></div>
-    <div class="row"><span><b>E</b>进入建筑 / 商店互动</span><span><b>O</b>拍照模式</span><span><b>N</b>手机</span><span><b>[ ]</b>车载电台</span><span><b>T</b>时间</span><span><b>Y</b>天气</span><span><b>G</b>橘子洲烟花</span><span><b>P</b>画质</span><span><b>- / =</b>灵敏度</span><span><b>Backspace</b>重新开始</span></div>
+    <div class="row"><span><b>E</b>进入建筑 / 商店互动</span><span><b>V</b>任务导航</span><span><b>O</b>拍照模式</span><span><b>N</b>手机</span><span><b>[ ]</b>车载电台</span><span><b>T</b>时间</span><span><b>Y</b>天气</span><span><b>G</b>橘子洲烟花</span><span><b>P</b>画质</span><span><b>- / =</b>灵敏度</span><span><b>Backspace</b>重新开始</span></div>
   </div>
   <div id="cross"><i></i><b></b><s></s><u></u><em></em></div>
   <div id="hitmark"><b></b><b></b><b></b><b></b></div>
@@ -358,7 +358,8 @@
       <div class="feat"><i></i>省博物馆 · 烈士塔 · 开福寺 · 中山亭</div>
       <div class="feat"><i></i>通缉追捕 · 警车合围 · 特警突袭与警用直升机</div>
       <div class="feat"><i></i>手枪 / 冲锋枪 / 霰弹枪 / 火箭筒 / 手榴弹 · 爆头反馈</div>
-      <div class="feat"><i></i>收小弟（H）· 靠近 18 米内按 H 收编路人并肩作战 · 击杀掉落现金</div>
+      <div class="feat"><i></i>收小弟（H）· 靠近 18 米内按 H 收编路人并肩作战 · 停车后掉队小弟自动归队 · 击杀掉落现金</div>
+      <div class="feat"><i></i>任务导航（V）· 小地图实时绘制前往当前目标的道路路线、目标方向与剩余距离</div>
       <div class="feat"><i></i>6 星通缉 · 特警 / 警用直升机 / 军队主战坦克与装甲运兵车 · 可抢坦克开炮</div>
       <div class="feat"><i></i>骨骼动画人物 · 公交站/长椅/花坛街景</div>
       <div class="feat"><i></i>任务中心（J）· 10 类地标玩法 · 声望等级解锁与竞速最佳成绩</div>
@@ -374,7 +375,7 @@
       <span><b>F</b>上下车 / 抢车</span><span><b>空格</b>手刹 / 跳跃</span><span><b>Shift</b>奔跑</span>
       <span><b>右键</b>举枪</span><span><b>1-6 / 滚轮</b>切换武器</span><span><b>Tab</b>武器轮盘</span>
       <span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头事件 / 地标互动</span><span><b>L</b>车库 / 改装 / 房产 / 存档</span><span><b>M</b>地标地图</span><span><b>Shift</b>氮气加速</span><span><b>C</b>翻滚</span><span><b>B</b>贿赂</span><span><b>U</b>小弟指令</span><span><b>O</b>拍照模式</span><span><b>左键</b>开炮（驾驶坦克）</span>
-      <span><b>E</b>进入建筑 / 商店</span><span><b>N</b>手机</span><span><b>[ ]</b>电台</span><span><b>R</b>换弹</span><span><b>Backspace</b>重开</span>
+      <span><b>E</b>进入建筑 / 商店</span><span><b>V</b>任务导航</span><span><b>N</b>手机</span><span><b>[ ]</b>电台</span><span><b>R</b>换弹</span><span><b>Backspace</b>重开</span>
     </div>
     <button id="startBtn">开始游戏</button>
     <button id="loadBtn" class="hidden">继续存档</button>
@@ -435,6 +436,7 @@
 <script src="js/economy.js"></script>
 <script src="js/landmarks.js"></script>
 <script src="js/life.js"></script>
+<script src="js/nav.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
