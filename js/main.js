@@ -41,6 +41,7 @@
     wastedT: 0, policeTimer: 0, pedSpawnT: 0, copNear: false,
     heli: null, panelOpen: false, wheelOpen: false, phoneOpen: false, dialogOpen: false, radio: 0, sens: 1, armyTimer: 0,
     camMode: 0, aimSens: 0.75,
+    search: false, lostT: 0, lastSeen: { x: 0, z: 0 }, roadblockT: 0, dropT: 0, bustT: 0, bustNotified: false,
     focusX() { return player.car ? player.car.x : player.x; },
     focusZ() { return player.car ? player.car.z : player.z; },
   };
@@ -410,6 +411,7 @@
     if ($('hud')) $('hud').classList.remove('hidden');
     G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false; G.lmBoardOpen = false; G.foodBuff = 0; G.homieMode = 'follow'; G.peakWanted = 0; G.bribed = false; player.rollT = 0; player.rollCd = 0;
     player.slideT = 0; player.slideCd = 0; player.vaultT = 0; player.landT = 0; player.inCover = false; player.sprinting = false; player.accelT = 1; G.camMode = 0;
+    G.search = false; G.lostT = 0; G.roadblockT = 0; G.dropT = 0; G.bustT = 0; G.bustNotified = false;
     homieStopT = 0; homieRefreshCd = 0;
     navCache = null;
     if ($('shop')) $('shop').classList.add('hidden');
@@ -1916,7 +1918,7 @@
         const hpPct = Math.max(0, Math.round(c.hp / Math.max(1, c.maxHp) * 100));
         const out = G.vehicles.some(v => !v.dead && v.garageId === c.id);
         h += '<div class="jitem"><div><div class="jname">#' + c.id + ' ' + S.name + (out ? ' · 已召唤在城中' : '') + '</div><div class="jmeta">'
-          + tag(c.upg.paint, '个性喷漆') + tag(c.upg.tires, '高性能胎') + tag(c.upg.nitro, '氮气') + tag(c.upg.armor, '防弹装甲')
+          + tag(c.upg.paint, '个性喷漆') + tag(c.upg.rims, '定制轮毂') + tag(c.upg.tires, '高性能胎') + tag(c.upg.nitro, '氮气') + tag(c.upg.engine, '引擎强化') + tag(c.upg.armor, '防弹装甲')
           + '<br>车况 ' + hpPct + '%（' + Math.round(c.hp) + ' / ' + Math.round(c.maxHp) + '）</div></div>'
           + '<div class="ebtns"><button data-summon="' + c.id + '"' + (player.car || out ? ' disabled' : '') + '>召唤</button><button class="warn" data-sell="' + c.id + '"' + (P.cars.length <= 1 || (out && player.car && player.car.garageId === c.id) ? ' disabled' : '') + '>出售</button></div></div>';
       }
@@ -1929,12 +1931,15 @@
         h += '</div>';
         const rows = [
           ['paint', '个性喷漆', '随机换一款专属霓虹车漆', E.priceUpgrade('paint'), !!c.upg.paint],
+          ['rims', '定制轮毂', '金 / 银铬 / 竞速红 / 哑光黑轮毂，可重复更换', E.priceUpgrade('rims'), false],
           ['tires', '高性能轮胎', '抓地力 +28%，过弯更稳', E.priceUpgrade('tires'), !!c.upg.tires],
           ['nitro', '氮气加速', '极速 +16%，加速 +22%', E.priceUpgrade('nitro'), !!c.upg.nitro],
+          ['engine', '引擎强化', '极速 +9%，加速 +12%', E.priceUpgrade('engine'), !!c.upg.engine],
           ['armor', '防弹装甲', '耐久 +55%，抗撞抗枪击', E.priceUpgrade('armor'), !!c.upg.armor],
         ];
         for (const r of rows) {
-          h += '<div class="jitem"><div><div class="jname">' + r[1] + '</div><div class="jmeta">' + r[2] + ' · $' + r[3] + '</div></div><button data-upg="' + r[0] + '"' + (r[4] || player.money < r[3] ? ' disabled' : '') + '>' + (r[4] ? '已安装' : '安装') + '</button></div>';
+          const lbl = r[4] ? '已安装' : (r[0] === 'rims' && c.upg.rims ? '更换' : '安装');
+          h += '<div class="jitem"><div><div class="jname">' + r[1] + '</div><div class="jmeta">' + r[2] + ' · $' + r[3] + '</div></div><button data-upg="' + r[0] + '"' + (r[4] || player.money < r[3] ? ' disabled' : '') + '>' + lbl + '</button></div>';
         }
         const rc = E.priceRepair(c);
         h += '<div class="jitem"><div><div class="jname">全车维修</div><div class="jmeta">当前车况 ' + Math.round(c.hp) + ' / ' + Math.round(c.maxHp) + ' · ' + (rc > 0 ? '$' + rc : '无需维修') + '</div></div><button id="econRepair"' + (rc <= 0 || player.money < rc ? ' disabled' : '') + '>维修</button></div>';
@@ -1943,10 +1948,10 @@
       for (let i = 0; i < E.HOUSES.length; i++) {
         const hs = E.HOUSES[i], own = P.house === i;
         h += '<div class="jitem"><div><div class="jname">' + hs.name + (own ? ' · 已拥有' : '') + '</div><div class="jmeta">' + hs.desc + ' · ' + (own ? '休息回满体力并消除通缉' : '$' + hs.price.toLocaleString('en-US')) + '</div></div>'
-          + (own ? '<div class="ebtns"><button id="econHome">传送</button><button id="econRest" class="alt">休息</button></div>'
+          + (own ? '<div class="ebtns"><button id="econHome">传送</button><button id="econRest" class="alt">休息 · 存档</button></div>'
             : '<button data-buyhouse="' + i + '"' + (player.money < hs.price ? ' disabled' : '') + '>购买</button>') + '</div>';
       }
-      h += '<div class="jmeta">拥有房产后，随时可在此页传送回家或休息（体力回满、消除通缉、时间 +6 小时）。</div>';
+      h += '<div class="jmeta">拥有房产后，随时可在此页传送回家或「休息 · 存档」（体力回满、消除通缉、时间 +6 小时、自动存档），且每 75 秒自动到账房租（$' + (E.RENTS || [90, 190, 300]).join(' / $') + '）。</div>';
     } else if (econTab === 'ach') {
       if (NC.Life) {
         h += '<div class="jstats"><span>已解锁 ' + NC.Life.count() + ' / ' + NC.Life.ACH.length + '</span><span>拍照 ' + NC.Life.P.photoCount + ' 次</span><span>驾驶里程 ' + (NC.Life.P.driveDist / 1000).toFixed(2) + ' km</span></div>';
@@ -2249,6 +2254,40 @@
       h.shootT = NC.rand(1.5, 2.6);
       copShoot(h.x + NC.rand(-1.5, 1.5), h.y - 1.5, h.z + NC.rand(-1.5, 1.5), 0.16);
     }
+    // 5 星以上：直升机索降特种兵
+    if (G.wanted >= 5 && G.state === 'play') {
+      G.dropT -= dt;
+      if (G.dropT <= 0) {
+        G.dropT = 14;
+        const dropping = G.peds.filter(p => !p.dead && p.drop).length;
+        if (dropping < 4) {
+          let n = 0;
+          for (let i = 0; i < 2; i++) {
+            const qx = h.x + NC.rand(-2.5, 2.5), qz = h.z + NC.rand(-2.5, 2.5);
+            if (NC.hitAABB(qx, qz, 0.6) || NC.inWater(qx, qz)) continue;
+            const p = spawnMil(qx, qz, false);
+            if (!p) continue;
+            const gh = NC.groundH(qx, qz);
+            p.drop = { h: Math.max(0, h.y - 2.4 - gh) };
+            p.mesh.position.y = gh + p.drop.h;
+            if (p.ch) p.ch.play('jumpAir', { once: true, fade: 0.06, speed: 1.1 });
+            n++;
+          }
+          if (n) notify('直升机索降 · 特种部队空降！', '#ff8b6b');
+        }
+      }
+    }
+    // 索降落地（在 updatePeds 之后执行，直接覆盖高度）
+    for (const p of G.peds) {
+      if (p.dead || !p.drop) continue;
+      const gh = NC.groundH(p.x, p.z);
+      p.drop.h = Math.max(0, p.drop.h - dt * (11 + (h.y - gh) * 0.4));
+      p.mesh.position.y = gh + p.drop.h;
+      if (p.drop.h <= 0.02) {
+        p.drop = null;
+        if (p.ch) p.ch.play('land', { once: true, restart: true, fade: 0.06, speed: 1.7 });
+      }
+    }
   }
 
   // ============================================================ 上下车
@@ -2319,20 +2358,60 @@
     for (const p of G.peds) { if (!p.dead && (p.isCop || p.mil)) p.remove = true; }
   }
 
+  // 5 星以上：在玩家前方路口设卡（两辆警车横停 + 防暴警察）
+  function spawnRoadblock() {
+    const active = G.vehicles.filter(v => !v.dead && v.roadblock && v.driver === 'police').length;
+    if (active >= 6) return;
+    const near = NC.nearRoutes ? NC.nearRoutes(G.focusX(), G.focusZ(), 95, 170) : [];
+    if (!near.length) return;
+    const s = NC.pick(near), pt = NC.routePoint(s.r, s.d);
+    if (NC.hitAABB(pt.x, pt.z, 3) || NC.inWater(pt.x, pt.z)) return;
+    const ang = Math.atan2(G.focusX() - pt.x, G.focusZ() - pt.z);
+    const lx = Math.cos(ang), lz = -Math.sin(ang);
+    for (const side of [-1, 1]) {
+      const px = pt.x + lx * side * 2.7, pz = pt.z + lz * side * 2.7;
+      if (NC.hitAABB(px, pz, 1.8)) continue;
+      const v = new NC.Vehicle('police', undefined, px, pz, ang + Math.PI * 0.5, { driver: 'police', ai: { mode: 'parked', t: 0, shootT: 0.6 } });
+      v.roadblock = true; v.handbrake = true; v.hp = Math.max(v.hp, 180); v.maxHp = v.hp;
+      addVehicle(v);
+    }
+    for (let i = 0; i < 3; i++) {
+      const p = spawnFootCop(pt.x - Math.sin(ang) * (3.5 + i * 1.4) + lx * (i - 1) * 2.2, pt.z - Math.cos(ang) * (3.5 + i * 1.4) + lz * (i - 1) * 2.2);
+      if (p) p.roadblock = true;
+    }
+    NC.particles.ring(pt.x, 0.4, pt.z, 1, 0.35, 0.2, 16);
+    notify('警方设卡 · 前方路口出现路障与防暴警察！', '#ff8b6b');
+  }
+
   function updateWanted(dt) {
-    if (G.wanted <= 0) return;
-    let near = false;
+    if (G.wanted <= 0) { G.search = false; G.lostT = 0; G.bustT = 0; G.bustNotified = false; return; }
+    let near = false, closest = 1e9;
     for (const v of G.vehicles) {
       if (v.dead || (v.driver !== 'police' && v.driver !== 'army') || !v.ai || v.ai.mode === 'leave') continue;
-      if (Math.hypot(v.x - G.focusX(), v.z - G.focusZ()) < 75) { near = true; break; }
+      const d = Math.hypot(v.x - G.focusX(), v.z - G.focusZ());
+      if (d < 75) { near = true; if (d < closest) closest = d; }
     }
-    if (!near) for (const p of G.peds) { if (!p.dead && (p.isCop || p.mil) && Math.hypot(p.x - player.x, p.z - player.z) < 55) { near = true; break; } }
+    for (const p of G.peds) {
+      if (p.dead || !(p.isCop || p.mil)) continue;
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d < 55) { near = true; if (d < closest) closest = d; }
+    }
     G.copNear = near;
     G.stealth = false;
+    // 警察搜索区域状态：脱离视线 4 秒后警力向最后目击点集结，热度下降更快
+    const spotted = near && !insideCell && closest < 34;
+    if (spotted) {
+      G.lostT = 0;
+      if (G.search) { G.search = false; notify('警方重新发现目标 · 恢复追捕！', '#ff8b6b'); }
+      G.lastSeen.x = G.focusX(); G.lastSeen.z = G.focusZ();
+    } else {
+      G.lostT += dt;
+      if (G.lostT > 4 && !G.search) { G.search = true; notify('警方失去目标 · 正在搜索最后目击区域', '#ffd166'); }
+    }
     if (near) G.heat = Math.max(G.heat, 5);
     else {
       // 藏匿加速：躲在室内或远离警力的隐蔽处时热度下降更快
-      const hideK = insideCell ? 4.2 : 2.5;
+      const hideK = insideCell ? 4.2 : G.search ? 3.5 : 2.5;
       if (insideCell) G.stealth = true;
       G.heat -= dt * hideK;
       if (G.heat <= 0) {
@@ -2366,7 +2445,39 @@
         else if (apcs < 2) { if (spawnArmy('apc')) G.armyTimer = 7; }
       }
     }
+    if (G.wanted >= 5) {
+      G.roadblockT -= dt;
+      if (G.roadblockT <= 0) { G.roadblockT = 22; spawnRoadblock(); }
+    } else G.roadblockT = 0;
   }
+
+  // 投降 / 被捕：收起武器（1 键空手）在警察附近静止 3 秒即被捕，缴纳保释金并消星
+  function updateBust(dt) {
+    if (G.state !== 'play' || G.wanted <= 0 || G.dialogOpen || G.panelOpen || player.car || insideCell) {
+      G.bustT = 0; G.bustNotified = false; return;
+    }
+    const still = !I.keys.KeyW && !I.keys.KeyS && !I.keys.KeyA && !I.keys.KeyD && !I.mouse.left && !player.aiming
+      && player.weapon === 'fist' && player.speed < 0.2;
+    let copD = 1e9;
+    for (const p of G.peds) if (!p.dead && (p.isCop || p.mil)) copD = Math.min(copD, Math.hypot(p.x - player.x, p.z - player.z));
+    for (const v of G.vehicles) if (!v.dead && (v.driver === 'police' || v.driver === 'army')) copD = Math.min(copD, Math.hypot(v.x - player.x, v.z - player.z));
+    if (still && copD < 8) {
+      G.bustT += dt;
+      if (G.bustT > 0.25 && !G.bustNotified) { G.bustNotified = true; notify('举手投降中 · 保持静止 3 秒（收起武器按 1）', '#ffd166'); }
+      if (G.bustT >= 3) { G.bustT = 0; G.bustNotified = false; busted(); }
+    } else { G.bustT = 0; G.bustNotified = false; }
+  }
+  function busted() {
+    const fine = Math.min(player.money, Math.round(180 + player.money * 0.15));
+    player.money -= fine;
+    G.wanted = 0; G.heat = 0; G.search = false; G.lostT = 0;
+    clearPolice(); clearArmy();
+    player.hp = Math.max(35, player.hp);
+    G.shake = Math.max(G.shake, 5);
+    NC.audio.wasted();
+    notify('你被捕了 · 缴纳保释金 $' + fine + ' · 通缉清零', '#ff8b6b');
+  }
+  G.busted = busted;
 
   // ============================================================ 车辆 AI / 更新
   // 前方红绿灯：红灯（或来不及刹车的黄灯）需在停止线前停车；返回距停止线的距离，无需停车返回 -1
@@ -2456,7 +2567,8 @@
       return;
     }
     if (ai.mode === 'parked') { v.throttle = 0; v.brake = 0; v.steerInput = 0; v.handbrake = true; return; }
-    const tx = G.focusX(), tz = G.focusZ();
+    const tx = G.search && !v.roadblock ? G.lastSeen.x : G.focusX();
+    const tz = G.search && !v.roadblock ? G.lastSeen.z : G.focusZ();
     const dx = tx - v.x, dz = tz - v.z, dist = Math.hypot(dx, dz);
     const diff = NC.wrap(Math.atan2(dx, dz) - v.angle);
     v.steerInput = NC.clamp(diff * 2.0, -1, 1);
@@ -3476,6 +3588,28 @@
   }
 
   let envLabelCache = '';
+  // 雨天给路人同步雨伞，并按夜间 / 节假日氛围自动放烟花
+  let umbT = 0, fwT = 35;
+  function syncUmbrellas() {
+    const wet = NC.Env && NC.Env.S && NC.Env.S.cur && NC.Env.S.cur.wet > 0.4;
+    for (const p of G.peds) {
+      if (p.dead || !p.setUmbrella) continue;
+      const want = wet && p.umbWant && !p.isCop && !p.mil && !p.gang && !p.homie && !p.story;
+      p.setUmbrella(want);
+    }
+  }
+  function updateStreetLife(dt) {
+    umbT -= dt;
+    if (umbT <= 0) { umbT = 2.0; syncUmbrellas(); }
+    if (G.state === 'play' && NC.Env && NC.Env.night > 0.55 && NC.Fireworks) {
+      fwT -= dt;
+      if (fwT <= 0) {
+        fwT = 110 + Math.random() * 60;
+        if (NC.Fireworks.trigger(42, false)) notify('橘子洲夜空绽放烟花！', '#ffe08a');
+      }
+    }
+  }
+
   function updateHud() {
     $('money').textContent = player.money.toLocaleString('en-US');
     const stEls = $('stars').children;
@@ -3502,7 +3636,10 @@
       const homieN = G.peds.filter(p => p.homie && !p.dead).length;
       const canRecruit = G.state === 'play' && !G.panelOpen && homieN < (NC.Jobs ? NC.Jobs.homieCap() : 4) ? recruitablePeds(18).length : 0;
       const lmh = G.state === 'play' && !G.panelOpen && NC.Landmarks ? NC.Landmarks.hint() : null;
-      $('modeTag').textContent = G.wanted > 0 && G.stealth ? '藏匿中 · 热度 ' + Math.round(Math.max(0, G.heat)) : canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : lmh ? lmh.hint : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
+      $('modeTag').textContent = G.bustT > 0 ? '举手投降中 · ' + Math.max(0, 3 - G.bustT).toFixed(1) + ' 秒'
+        : G.search ? '警方搜索区域 · 避开警力加速消星'
+        : G.wanted > 0 && G.stealth ? '藏匿中 · 热度 ' + Math.round(Math.max(0, G.heat))
+        : canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : lmh ? lmh.hint : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
       $('speedNum').textContent = Math.round(player.speed * 3.6);
       $('carName').textContent = nd ? '入口 · ' + nd.name : ns ? '商店 · ' + ns.name : '步行';
     }
@@ -3777,7 +3914,7 @@
     }
     else if (code === 'KeyN') togglePhone();
     else if (code === 'KeyT') { if (NC.Env) { NC.Env.addTime(2); notify('时间 → ' + NC.Env.label(), '#ffe08a'); } }
-    else if (code === 'KeyY') { if (NC.Env) { const nm = NC.Env.cycleWeather(); notify('天气 → ' + nm, '#9fe8ff'); } }
+    else if (code === 'KeyY') { if (NC.Env) { const nm = NC.Env.cycleWeather(); syncUmbrellas(); notify('天气 → ' + nm, '#9fe8ff'); } }
     else if (code === 'KeyG') { if (NC.Fireworks && NC.Fireworks.trigger(38, false)) NC.audio.ok(); }
     else if (code === 'KeyP') {
       const order = ['high', 'mid', 'low'], names = { high: '高（清晰）', mid: '中', low: '低（流畅）' };
@@ -3862,6 +3999,7 @@
     if (NC.Economy) NC.Economy.update(dt);
     if (NC.Landmarks) NC.Landmarks.update(dt);
     if (NC.Life) NC.Life.update(dt);
+    updateStreetLife(dt);
     if (!insideCell) {
       const aj = NC.Jobs && NC.Jobs.active();
       if (aj && !aj.legacy) { missionMark.visible = false; deliveryMark.visible = false; NC.Jobs.update(dt); }
@@ -3869,6 +4007,7 @@
     }
     if (NC.Story) NC.Story.update(dt);
     updateWanted(dt);
+    updateBust(dt);
     updateHeli(dt);
     updateRegen(dt);
     if (!G.dialogOpen) updateWeaponState(dt);
@@ -3907,7 +4046,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, busted, spawnRoadblock, syncUmbrellas, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

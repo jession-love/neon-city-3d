@@ -16,8 +16,11 @@
     { id: 'sightsee', name: '地标打卡', cat: '观光', lv: 1, pay: 280, xp: 40, desc: '前往指定长沙地标并停留片刻' },
     { id: 'collect', name: '街头拾遗', cat: '搜集', lv: 1, pay: 460, xp: 65, desc: '在限时内找回散落街头的 3 件包裹' },
     { id: 'race', name: '地标竞速', cat: '竞速', lv: 1, pay: 780, xp: 95, desc: '限时飙到远方地标，刷新最佳成绩' },
+    { id: 'escort', name: '护送要员', cat: '护送', lv: 2, pay: 1050, xp: 130, desc: '护送车队穿越城区，保持在车队附近并击退伏击' },
     { id: 'clearout', name: '帮派清场', cat: '战斗', lv: 2, pay: 1100, xp: 140, desc: '清掉盘踞在地标附近的打手' },
+    { id: 'tail', name: '追车取证', cat: '追击', lv: 3, pay: 1250, xp: 150, desc: '咬住逃窜车辆 4 秒完成取证，别让它跑远' },
     { id: 'patrol', name: '全城巡逻', cat: '挑战', lv: 3, pay: 1350, xp: 170, desc: '限时依次经过 3 个地标打卡点' },
+    { id: 'stealth', name: '潜入取货', cat: '潜入', lv: 4, pay: 1600, xp: 195, desc: '收起武器（1 键）、保持无通缉，潜入目标点停留 3 秒' },
     { id: 'intercept', name: '拦截目标车', cat: '战斗', lv: 4, pay: 1500, xp: 190, desc: '追上并撞停或打爆逃窜的目标车辆' },
     { id: 'robbery', name: '制止抢劫', cat: '战斗', lv: 5, pay: 1750, xp: 220, desc: '赶赴现场击退劫匪，救下路人' },
   ];
@@ -25,6 +28,8 @@
   for (const d of DEFS) DEF_MAP[d.id] = d;
 
   function xpNeed(lv) { return Math.round(120 * Math.pow(lv, 1.35)); }
+  // 差事奖励随等级上涨（每级 +12%）
+  function payMul() { return 1 + (P.level - 1) * 0.12; }
   function addXp(n) {
     P.xp += n;
     let up = false;
@@ -32,9 +37,9 @@
       P.xp -= xpNeed(P.level);
       P.level++;
       up = true;
-      if (P.level === 2) api.notify('升级 Lv.2 · 解锁「帮派清场」', '#7dffb2');
-      else if (P.level === 3) api.notify('升级 Lv.3 · 解锁「全城巡逻」', '#7dffb2');
-      else if (P.level === 4) api.notify('升级 Lv.4 · 解锁「拦截目标车」· 小弟上限 5', '#7dffb2');
+      if (P.level === 2) api.notify('升级 Lv.2 · 解锁「护送要员 / 帮派清场」· 差事报酬 +12%', '#7dffb2');
+      else if (P.level === 3) api.notify('升级 Lv.3 · 解锁「追车取证 / 全城巡逻」· 差事报酬 +12%', '#7dffb2');
+      else if (P.level === 4) api.notify('升级 Lv.4 · 解锁「潜入取货 / 拦截目标车」· 小弟上限 5', '#7dffb2');
       else if (P.level === 5) api.notify('升级 Lv.5 · 解锁「制止抢劫」', '#7dffb2');
       else if (P.level === 7) api.notify('升级 Lv.7 · 小弟上限 6', '#7dffb2');
       else api.notify('升级 Lv.' + P.level + ' · 声望提升', '#7dffb2');
@@ -91,13 +96,13 @@
     if (!active) return;
     const d = active.def;
     const bonus = extra || 0;
-    const gain = d.pay + bonus;
+    const gain = Math.round((d.pay + bonus) * payMul());
     api.player.money += gain;
     P.rep += d.xp;
     P.completed++;
     P.jobsDone[d.id] = (P.jobsDone[d.id] || 0) + 1;
     addXp(d.xp);
-    api.notify((title || d.name + '完成') + '！+$' + gain + ' · 声望 +' + d.xp + ' · 经验 +' + d.xp, '#7dffb2');
+    api.notify((title || d.name + '完成') + '！+$' + gain + '（Lv.' + P.level + ' 加成）· 声望 +' + d.xp + ' · 经验 +' + d.xp, '#7dffb2');
     if (api.audio && api.audio.cash) api.audio.cash();
     cleanup();
   }
@@ -208,6 +213,49 @@
       j.timer = 180; j.maxTimer = 180;
       setMark(0, j.tx, j.tz, 0x45f0d8);
       api.notify('全城巡逻 · 依次前往 ' + L.map(x => x.n).join(' → '), '#9fe8ff');
+      return true;
+    }
+    if (def.id === 'escort') {
+      const s = roadSpot(f.x, f.z, 45, 95);
+      const l = pickLandmark(400, 1300, f);
+      const ang = Math.atan2(s.x - f.x, s.z - f.z);
+      const v = new NC.Vehicle('suv', 0x2b3442, s.x, s.z, ang, { driver: 'none', ai: null });
+      v.escortTarget = true; v.hp = Math.max(v.hp, 260); v.maxHp = v.hp;
+      api.addVehicle(v);
+      j.car = v; j.route = s.r; j.routeD = s.d || 0;
+      j.routeDir = Math.random() < 0.5 ? 1 : -1;
+      const total = (s.r && s.r.total) || 900;
+      j.goalD = NC.clamp(j.routeD + j.routeDir * 620, 40, total - 40);
+      j.place = l.n; j.farT = 0;
+      j.text = '护送车队 · 保持在 45 米内';
+      j.timer = 150; j.maxTimer = 150;
+      setMark(0, v.x, v.z, 0x45f0d8);
+      api.notify('护送要员 · 跟紧防弹 SUV，途中可能有伏击！', '#9fe8ff');
+      return true;
+    }
+    if (def.id === 'tail') {
+      const s = roadSpot(f.x, f.z, 55, 120);
+      const ang = Math.atan2(s.x - f.x, s.z - f.z);
+      const v = new NC.Vehicle('sport', 0x2e9be0, s.x, s.z, ang, { driver: 'none', ai: null });
+      v.tailTarget = true; v.hp = Math.max(v.hp, 190); v.maxHp = v.hp;
+      api.addVehicle(v);
+      j.car = v; j.route = s.r; j.routeD = s.d || 0; j.routeDir = Math.random() < 0.5 ? 1 : -1;
+      j.hold = 0; j.farT = 0;
+      j.text = '咬住蓝色跑车取证（0 / 4 秒）';
+      j.timer = 110; j.maxTimer = 110;
+      setMark(0, v.x, v.z, 0x8be9ff);
+      api.notify('追车取证 · 贴近目标车累计 4 秒，别打爆也别跟丢', '#9fe8ff');
+      return true;
+    }
+    if (def.id === 'stealth') {
+      const l = target || pickLandmark(220, 1000, f);
+      const q = walkSpot(l.x, l.z, 8, 20);
+      j.tx = q.x; j.tz = q.z; j.place = l.n; j.hold = 0;
+      j.text = '收起武器（1 键）、无通缉，潜入 ' + l.n + ' 停留 3 秒';
+      j.timer = Math.round(Math.hypot(q.x - f.x, q.z - f.z) / 13 + 55);
+      j.maxTimer = j.timer;
+      setMark(0, q.x, q.z, 0x8be9ff);
+      api.notify('潜入取货 · ' + l.n + '（空手 + 无星，低调抵达）', '#9fe8ff');
       return true;
     }
     if (def.id === 'intercept') {
@@ -331,6 +379,55 @@
       }
       return;
     }
+    if (j.def.id === 'escort') {
+      const v = j.car;
+      if (!v || v.dead) { fail('护送车辆被毁'); return; }
+      if (j.route) {
+        j.routeD += j.routeDir * Math.min(16, v.spec.vmax * 0.52) * dt;
+        const pt = NC.routePoint(j.route, NC.clamp(j.routeD, 0, (j.route.total || j.routeD)));
+        const dx = pt.x - v.x, dz = pt.z - v.z;
+        v.steerInput = NC.clamp(NC.wrap(Math.atan2(dx, dz) - v.angle) * 2.2, -1, 1);
+        v.throttle = 1; v.brake = 0; v.reverse = false; v.handbrake = false;
+      }
+      j.tx = v.x; j.tz = v.z;
+      const pd = Math.hypot(f.x - v.x, f.z - v.z);
+      if (pd > 45) { j.farT += dt; j.text = '跟丢车队！距离 ' + Math.round(pd) + ' 米'; if (j.farT > 7) fail('跟丢护送车队'); }
+      else { j.farT = 0; j.text = '护送车队 · 保持在 45 米内'; }
+      if (j.stage === 0 && Math.abs(j.routeD - j.goalD) < 140) {
+        j.stage = 1;
+        j.gang = spawnJobGang(v.x + NC.rand(-14, 14), v.z + NC.rand(-14, 14), 3, false);
+        api.notify('前方遭遇伏击！击退打手保护车队', '#ff8b6b');
+      }
+      if (j.stage === 1 && gangAlive(j.gang) <= 0) { finish('护送成功 · ' + j.place); return; }
+      if (Math.abs(j.routeD - j.goalD) < 12 || j.timer <= 0 && pd < 45) { finish('护送车队抵达目的地'); }
+      return;
+    }
+    if (j.def.id === 'tail') {
+      const v = j.car;
+      if (!v || v.dead) { fail('目标车被毁，取证失败'); return; }
+      if (j.route) {
+        j.routeD += j.routeDir * Math.min(22, v.spec.vmax * 0.7) * dt;
+        const pt = NC.routePoint(j.route, NC.clamp(j.routeD, 0, (j.route.total || j.routeD)));
+        const dx = pt.x - v.x, dz = pt.z - v.z;
+        v.steerInput = NC.clamp(NC.wrap(Math.atan2(dx, dz) - v.angle) * 2.2, -1, 1);
+        v.throttle = 1; v.brake = 0; v.reverse = false; v.handbrake = false;
+      }
+      j.tx = v.x; j.tz = v.z;
+      const pd = Math.hypot(f.x - v.x, f.z - v.z);
+      if (pd < 17) { j.hold += dt; j.farT = 0; j.text = '取证中 ' + Math.min(4, j.hold).toFixed(1) + ' / 4 秒'; if (j.hold >= 4) finish('追车取证完成'); }
+      else { j.hold = Math.max(0, j.hold - dt * 0.5); j.farT += dt; j.text = '咬住蓝色跑车（' + Math.round(pd) + ' 米）'; if (pd > 70 || j.farT > 12) fail('目标脱离视野'); }
+      return;
+    }
+    if (j.def.id === 'stealth') {
+      if (api.G.wanted > 0) { fail('通缉暴露，潜入失败'); return; }
+      const d = Math.hypot(f.x - j.tx, f.z - j.tz);
+      if (d < 11 && api.player.weapon === 'fist') {
+        j.hold += dt;
+        j.text = '低调取货中… ' + Math.min(3, j.hold).toFixed(1) + ' / 3 秒';
+        if (j.hold >= 3) finish('潜入取货成功');
+      } else { j.hold = 0; j.text = d < 11 ? '按 1 收起武器再取货' : '收起武器（1 键）、无通缉，潜入 ' + j.place; }
+      return;
+    }
     if (j.def.id === 'intercept') {
       const v = j.car;
       if (!v || v.dead) { finish('目标车已拦截'); return; }
@@ -353,19 +450,19 @@
     return {
       name: j.def.name, text: j.text, timer: j.maxTimer ? Math.max(0, j.timer) : 0,
       maxTimer: j.maxTimer, dist: Math.round(Math.hypot(focus().x - j.tx, focus().z - j.tz)),
-      reward: j.def.pay, x: j.tx, z: j.tz,
+      reward: Math.round(j.def.pay * payMul()), x: j.tx, z: j.tz,
     };
   }
   function list() {
     const f = focus();
     return DEFS.map(d => {
       let dist = 0;
-      if (d.id === 'sightsee' || d.id === 'race' || d.id === 'clearout' || d.id === 'robbery') {
+      if (d.id === 'sightsee' || d.id === 'race' || d.id === 'clearout' || d.id === 'robbery' || d.id === 'stealth') {
         const l = pickLandmark(d.id === 'race' ? 550 : 180, d.id === 'race' ? 2100 : 1800, f);
         dist = Math.round(Math.hypot(l.x - f.x, l.z - f.z));
       }
       return {
-        id: d.id, name: d.name, cat: d.cat, lv: d.lv, pay: d.pay, xp: d.xp, desc: d.desc,
+        id: d.id, name: d.name, cat: d.cat, lv: d.lv, pay: Math.round(d.pay * payMul()), xp: d.xp, desc: d.desc,
         unlocked: P.level >= d.lv, dist: dist, done: P.jobsDone[d.id] || 0,
       };
     });
@@ -376,7 +473,7 @@
     init: function (a) { api = a; },
     accept: accept, cancel: cancel, update: update,
     active: function () { return active; }, hud: hud, list: list,
-    level: function () { return P.level; }, xp: function () { return P.xp; },
+    level: function () { return P.level; }, xp: function () { return P.xp; }, payMul: payMul,
     xpNeed: xpNeed, rep: function () { return P.rep; },
     homieCap: homieCap, best: function () { return P.best; },
     addXp: addXp,
