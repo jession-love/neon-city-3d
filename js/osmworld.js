@@ -71,11 +71,73 @@
   }
 
   // ============================================================ 立面贴图（256px = 4 列 × 4 层；幕墙 8 × 8）
+  // ---------------- G 批：楼上窗户视差室内（Interior Mapping 注入立面材质） ----------------
+  const winRoomU = [];
+  NC.syncWindowRoom = function (night) {
+    const n = night === undefined ? (NC.Env ? NC.Env.night : 0.8) : night;
+    for (let i = 0; i < winRoomU.length; i++) winRoomU[i].value = n;
+  };
+  function applyWindowRoom(mat, box, isGlass) {
+    const uNight = { value: NC.Env ? NC.Env.night : 0.8 };
+    winRoomU.push(uNight);
+    mat.onBeforeCompile = function (shader) {
+      shader.uniforms.uWinNightR = uNight;
+      shader.uniforms.uWinBoxR = { value: new THREE.Vector4(box ? box[0] : 0.12, box ? box[1] : 0.2, box ? box[2] : 0.45, 0) };
+      mat.customProgramCacheKey = function () { return isGlass ? 'nc-win-para-glass-v2' : 'nc-win-para-v2'; };
+      const head = [
+        'varying vec3 vWinW; varying vec3 vWinN;',
+        'uniform float uWinNightR; uniform vec4 uWinBoxR;',
+      ].join('\n');
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWinW; varying vec3 vWinN;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  vWinW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vWinN = normalize(mat3(modelMatrix) * objectNormal);');
+      const f = isGlass ? [
+        '    vec2 g = fract(vUv * 8.0);',
+        '    float inside = 1.0 - smoothstep(0.76, 0.83, g.y);',
+        '    float u = g.x, v = g.y / 0.8;',
+        '    float scaleB = 0.010;',
+      ].join('\n') : [
+        '    vec2 g = fract(vUv * vec2(6.0, 4.0));',
+        '    float wl = uWinBoxR.x, wr = 1.0 - uWinBoxR.x, wb = 1.0 - uWinBoxR.y - uWinBoxR.z, wt = 1.0 - uWinBoxR.y;',
+        '    float inside = step(wl, g.x) * step(g.x, wr) * step(wb, g.y) * step(g.y, wt);',
+        '    float u = (g.x - wl) / max(0.02, wr - wl), v = (g.y - wb) / max(0.02, wt - wb);',
+        '    float scaleB = 0.014;',
+      ].join('\n');
+      const body = f + [
+        '    if (inside > 0.01) {',
+        '      vec3 Nw = normalize(vWinN);',
+        '      vec3 Tw = normalize(cross(vec3(0.0,1.0,0.0), Nw) + vec3(1e-5,0.0,0.0));',
+        '      vec3 Vw = normalize(vWinW - cameraPosition);',
+        '      vec2 off = vec2(dot(Vw, Tw), Vw.y) * scaleB;',
+        '      vec2 uvIn = fract(vUv - off);',
+        '      vec3 roomC = texture2D(map, uvIn).rgb;',
+        '      vec3 emIn = texture2D(emissiveMap, uvIn).rgb;',
+        '      float topLamp = smoothstep(0.5, 1.0, v) * (0.10 + 0.28 * uWinNightR);',
+        '      float lowDim = (1.0 - smoothstep(0.0, 0.32, v)) * 0.35;',
+        '      roomC *= (1.05 - lowDim);',
+        '      roomC += vec3(0.28, 0.2, 0.11) * topLamp;',
+        '      roomC *= (1.0 + 0.6 * uWinNightR * emIn.r);',
+        '      float edge = smoothstep(0.0, 0.16, min(min(u, 1.0 - u), min(v, 1.0 - v)));',
+        '      float blend = inside * edge * 0.86;',
+        '      diffuseColor.rgb = mix(diffuseColor.rgb, roomC, blend);',
+        '      vec3 emNew = emissive * emIn;',
+        '      totalEmissiveRadiance = mix(totalEmissiveRadiance, emNew, blend);',
+        '    }',
+      ].join('\n');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + head)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  {\n' + body + '\n  }');
+    };
+    mat.needsUpdate = true;
+  }
+
   function facadeTex(o) {
-    const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
-    const g = c.getContext('2d'); const r = NC.mulberry32(o.seed || 1);
-    const ce = document.createElement('canvas'); ce.width = ce.height = S;
-    const ge = ce.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
+    // F 批：逻辑坐标仍为 512，实际画布升到 1024（2× 采样），窗框/石材缝/雨渍锐度翻倍
+    const S = 512, RES = 1024, K = RES / S;
+    const c = document.createElement('canvas'); c.width = c.height = RES;
+    const g = c.getContext('2d'); g.scale(K, K); const r = NC.mulberry32(o.seed || 1);
+    const ce = document.createElement('canvas'); ce.width = ce.height = RES;
+    const ge = ce.getContext('2d'); ge.scale(K, K); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
     const cr = document.createElement('canvas'); cr.width = cr.height = S; const gc = cr.getContext('2d'); gc.fillStyle = 'rgb(214,214,214)'; gc.fillRect(0, 0, S, S);
     g.fillStyle = o.wall; g.fillRect(0, 0, S, S);
     // CC0 实拍立面材质底纹（石材 / 铝板 / 涂料 / 混凝土），再叠程序化窗户与灯光
@@ -99,9 +161,9 @@
       for (let y = 0; y < S; y += 42) { g.fillStyle = 'rgba(0,0,0,0.20)'; g.fillRect(0, y, S, 1.5); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, y + 1.5, S, 1); }
       for (let y = 0, row = 0; y < S; y += 42, row++) for (let x = (row % 2) * 52; x < S; x += 104) { g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(x, y, 1.5, 42); }
     }
-    // 墙面噪点 + 竖向雨水渍
-    for (let i = 0; i < 560; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.012 + r() * 0.035).toFixed(3) + ')'; g.fillRect(r() * S, r() * S, 4 + r() * 18, 2 + r() * 6); }
-    for (let i = 0; i < 30; i++) {
+    // 墙面噪点 + 竖向雨水渍（高分辨率下加密，保留颗粒感）
+    for (let i = 0; i < 940; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.012 + r() * 0.035).toFixed(3) + ')'; g.fillRect(r() * S, r() * S, 2 + r() * 11, 1 + r() * 4); }
+    for (let i = 0; i < 46; i++) {
       const x = r() * S, w = 3 + r() * 9, y0 = r() * S * 0.7, h = 40 + r() * 190;
       const lg = g.createLinearGradient(0, y0, 0, y0 + h); lg.addColorStop(0, 'rgba(30,28,24,0.15)'); lg.addColorStop(1, 'rgba(30,28,24,0)');
       g.fillStyle = lg; g.fillRect(x, y0, w, h);
@@ -147,9 +209,22 @@
         }
         // 玻璃斜向反光
         g.fillStyle = 'rgba(255,255,255,0.13)'; g.beginPath(); g.moveTo(x + m, wy); g.lineTo(x + m + ww * 0.52, wy); g.lineTo(x + m, wy + wh * 0.62); g.closePath(); g.fill();
-        // 中梃 / 横档
+        // 中梃 / 横档（按建筑类型分推拉窗 / 横向办公长窗 / 老式铁格窗）
         g.fillStyle = 'rgba(20,22,26,0.55)'; g.fillRect(x + m + ww * 0.5 - 1.2, wy, 2.4, wh);
-        if (o.mullH) g.fillRect(x + m, wy + wh * 0.34, ww, 2.5);
+        g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(x + m + ww * 0.5 + 1.2, wy, 0.9, wh);
+        if (o.mullH || o.win === 'strip') g.fillRect(x + m, wy + wh * 0.34, ww, 2.5);
+        if (o.win === 'strip') {
+          // 办公横向长窗：细密竖梃 +  upper/lower 双横档
+          g.fillStyle = 'rgba(24,28,34,0.42)';
+          for (let sx = 1; sx <= 3; sx++) g.fillRect(x + m + ww * sx / 4, wy, 1.2, wh);
+          g.fillRect(x + m, wy + wh * 0.68, ww, 1.6);
+        } else if (o.win === 'casement') {
+          // 老式铁窗：细格 + 中横档
+          g.fillStyle = 'rgba(28,30,34,0.48)';
+          for (let gy = 1; gy <= 2; gy++) g.fillRect(x + m, wy + wh * gy / 3, ww, 1.5);
+          g.fillRect(x + m + ww * 0.26, wy, 1.3, wh);
+          g.fillRect(x + m + ww * 0.74, wy, 1.3, wh);
+        }
         // 窗台
         if (o.sill) { g.fillStyle = o.sill; g.fillRect(x + m - 6, wy + wh + 2, ww + 12, 5); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + m - 6, wy + wh + 7, ww + 12, 3); }
         // 空调外机
@@ -185,13 +260,17 @@
     const te = new THREE.CanvasTexture(ce); te.wrapS = te.wrapT = THREE.RepeatWrapping; te.encoding = THREE.sRGBEncoding; te.anisotropy = 16;
     t.emTex = te;
     t.roughTex = new THREE.CanvasTexture(cr); t.roughTex.wrapS = t.roughTex.wrapT = THREE.RepeatWrapping; t.roughTex.encoding = THREE.LinearEncoding; t.roughTex.anisotropy = 16;
+    // G 批：供楼层视差室内 shader 定位每个窗洞（UV 自下而上，贴图 6 列 × 4 行）
+    const mxCell = (o.margin * 1.35) / (S / COLS);
+    t.boxParams = [mxCell, (o.top * 2) / rowH, (o.winH * 2) / rowH];
     return t;
   }
   function curtainTex(base, mull, lit, seed) {
-    const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
-    const g = c.getContext('2d'); const r = NC.mulberry32(seed);
-    const ce = document.createElement('canvas'); ce.width = ce.height = S;
-    const ge = ce.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
+    const S = 512, RES = 1024, K = RES / S;
+    const c = document.createElement('canvas'); c.width = c.height = RES;
+    const g = c.getContext('2d'); g.scale(K, K); const r = NC.mulberry32(seed);
+    const ce = document.createElement('canvas'); ce.width = ce.height = RES;
+    const ge = ce.getContext('2d'); ge.scale(K, K); ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
     const gr = g.createLinearGradient(0, 0, S * 0.35, S);
     gr.addColorStop(0, base); gr.addColorStop(0.5, '#5385a6'); gr.addColorStop(1, '#356482');
     g.fillStyle = gr; g.fillRect(0, 0, S, S);
@@ -562,22 +641,22 @@
     if (MAT) return;
     const T = {
       // 涂料类（真石漆 / 灰泥）：住宅，细腻柔和墙面
-      res0: facadeTex({ mat: 'paint', texKey: 'stucco_diff', texAlpha: 0.42, wall: '#e2d8c8', glass: '#5b7893', glass2: '#4a657e', litCol: '#ffd9a0', lit: 0.13, margin: 14, top: 13, winH: 30, balcony: 'rgba(72,58,48,0.72)', rail: 'bars', band: 'rgba(0,0,0,0.13)', sill: 'rgba(255,255,255,0.22)', ac: 0.34, seed: 11 }),
+      res0: facadeTex({ mat: 'paint', texKey: 'stucco_diff', texAlpha: 0.42, wall: '#e2d8c8', glass: '#5b7893', glass2: '#4a657e', litCol: '#ffd9a0', lit: 0.13, margin: 14, top: 13, winH: 30, balcony: 'rgba(72,58,48,0.72)', rail: 'bars', band: 'rgba(0,0,0,0.13)', sill: 'rgba(255,255,255,0.22)', ac: 0.34, win: 'casement', seed: 11 }),
       res1: facadeTex({ mat: 'paint', texKey: 'plaster_diff', texAlpha: 0.46, wall: '#d6d2ca', glass: '#5f7d97', glass2: '#4e6a84', litCol: '#ffe0a8', lit: 0.11, margin: 13, top: 12, winH: 32, balcony: '#9a958b', rail: 'glass', band: 'rgba(0,0,0,0.12)', sill: 'rgba(255,255,255,0.2)', ac: 0.3, seed: 23 }),
       // 铝板幕墙类：高层住宅 / 公寓，金属板缝 + 带窗
-      tower: facadeTex({ mat: 'aluminum', texKey: 'cladding_diff', texAlpha: 0.62, wall: '#d8d5cf', glass: '#5d809f', glass2: '#4c6d8c', litCol: '#ffe2b0', lit: 0.13, margin: 8, top: 10, winH: 36, balcony: '#a3a199', rail: 'glass', band: 'rgba(0,0,0,0.1)', mullH: true, ac: 0.14, seed: 37 }),
+      tower: facadeTex({ mat: 'aluminum', texKey: 'cladding_diff', texAlpha: 0.62, wall: '#d8d5cf', glass: '#5d809f', glass2: '#4c6d8c', litCol: '#ffe2b0', lit: 0.13, margin: 8, top: 10, winH: 36, balcony: '#a3a199', rail: 'glass', band: 'rgba(0,0,0,0.1)', mullH: true, win: 'strip', ac: 0.14, seed: 37 }),
       // 石材干挂类：商业 / 公共建筑，石缝 + 大窗
-      comm: facadeTex({ mat: 'stone', texKey: 'stonetile_diff', texAlpha: 0.72, wall: '#d6d2c8', glass: '#567a96', glass2: '#466680', litCol: '#ffd898', lit: 0.18, margin: 5, top: 8, winH: 42, band: '#6c675f', mullH: true, ac: 0.20, seed: 51 }),
-      public: facadeTex({ mat: 'stone', texKey: 'granite_wall' in (NC.CC0 && NC.CC0.tex || {}) ? 'granite_wall' : 'stone_diff', texAlpha: 0.68, wall: '#e0dbd0', glass: '#658199', glass2: '#536d86', litCol: '#ffe6b8', lit: 0.09, margin: 10, top: 12, winH: 38, band: 'rgba(0,0,0,0.1)', mullH: true, seed: 67 }),
+      comm: facadeTex({ mat: 'stone', texKey: 'stonetile_diff', texAlpha: 0.72, wall: '#d6d2c8', glass: '#567a96', glass2: '#466680', litCol: '#ffd898', lit: 0.18, margin: 5, top: 8, winH: 42, band: '#6c675f', mullH: true, win: 'strip', ac: 0.20, seed: 51 }),
+      public: facadeTex({ mat: 'stone', texKey: 'granite_wall' in (NC.CC0 && NC.CC0.tex || {}) ? 'granite_wall' : 'stone_diff', texAlpha: 0.68, wall: '#e0dbd0', glass: '#658199', glass2: '#536d86', litCol: '#ffe6b8', lit: 0.09, margin: 10, top: 12, winH: 38, band: 'rgba(0,0,0,0.1)', mullH: true, win: 'strip', seed: 67 }),
       // 涂料 / 工业
-      ind: facadeTex({ mat: 'paint', texKey: 'plaster_diff', texAlpha: 0.4, wall: '#a8aeb4', glass: '#6a7c8c', glass2: '#596b7b', litCol: '#ffe0a8', lit: 0.05, margin: 24, top: 22, winH: 12, band: '#7c828a', seed: 79 }),
+      ind: facadeTex({ mat: 'paint', texKey: 'plaster_diff', texAlpha: 0.4, wall: '#a8aeb4', glass: '#6a7c8c', glass2: '#596b7b', litCol: '#ffe0a8', lit: 0.05, margin: 24, top: 22, winH: 12, band: '#7c828a', win: 'casement', seed: 79 }),
       // 玻璃幕墙：写字楼 / CBD
       glass: curtainTex('#1c4666', '#4a96ba', '#e2f4ff', 911),
       // 四类细分变体
       glassSilver: curtainTex('#3d5a72', '#a8c6de', '#eef7ff', 1207),
-      aluDark: facadeTex({ mat: 'aluminum', texKey: 'ftile_diff', texAlpha: 0.62, wall: '#b6bcc4', glass: '#52738f', glass2: '#42607b', litCol: '#ffe0a8', lit: 0.16, margin: 4, top: 6, winH: 44, mullH: true, seed: 91 }),
-      stoneWarm: facadeTex({ mat: 'stone', texKey: 'stonetile_diff', texAlpha: 0.74, wall: '#dfd6c8', glass: '#617d96', glass2: '#506a83', litCol: '#ffdca0', lit: 0.12, margin: 9, top: 11, winH: 34, sill: 'rgba(255,255,255,0.2)', seed: 103 }),
-      paintCream: facadeTex({ mat: 'paint', texKey: 'stucco_diff', texAlpha: 0.36, wall: '#ede4d4', glass: '#627f99', glass2: '#526c87', litCol: '#ffdfa4', lit: 0.12, margin: 12, top: 11, winH: 33, balcony: 'rgba(120,104,88,0.7)', rail: 'glass', ac: 0.28, seed: 117 }),
+      aluDark: facadeTex({ mat: 'aluminum', texKey: 'ftile_diff', texAlpha: 0.62, wall: '#b6bcc4', glass: '#52738f', glass2: '#42607b', litCol: '#ffe0a8', lit: 0.16, margin: 4, top: 6, winH: 44, mullH: true, win: 'strip', seed: 91 }),
+      stoneWarm: facadeTex({ mat: 'stone', texKey: 'stonetile_diff', texAlpha: 0.74, wall: '#dfd6c8', glass: '#617d96', glass2: '#506a83', litCol: '#ffdca0', lit: 0.12, margin: 9, top: 11, winH: 34, sill: 'rgba(255,255,255,0.2)', win: 'casement', seed: 103 }),
+      paintCream: facadeTex({ mat: 'paint', texKey: 'stucco_diff', texAlpha: 0.36, wall: '#ede4d4', glass: '#627f99', glass2: '#526c87', litCol: '#ffdfa4', lit: 0.12, margin: 12, top: 11, winH: 33, balcony: 'rgba(120,104,88,0.7)', rail: 'glass', ac: 0.28, win: 'casement', seed: 117 }),
       pave: paveTex(),
       shop0: shopTex(4242, 0), shop1: shopTex(9117, 13), shop2: shopTex(5521, 29), shop3: shopTex(8834, 47),
       asphalt: cleanAsphaltTex(), gp: granitePaverTex(),
@@ -687,6 +766,12 @@
       NC.Env.regWet(MAT.curb, 0.46, 0.32, 0.80);
       NC.Env.regWet(MAT.ground, 0.20, 0.50, 0.80);
     }
+    // G 批：楼上窗户视差室内（底商橱窗技术向上推广）
+    ['res0', 'res1', 'paintCream', 'ind', 'tower', 'aluDark', 'comm', 'public', 'stoneWarm'].forEach(function (k) {
+      applyWindowRoom(MAT[k], T[k].boxParams, false);
+    });
+    applyWindowRoom(MAT.glass, null, true);
+    applyWindowRoom(MAT.glassSilver, null, true);
   }
 
   // ============================================================ 合并几何容器
@@ -817,6 +902,8 @@
 
   // ============================================================ 主入口
   NC.buildWorld = function (scene) {
+    const _WT = window.__NC_WORLD_T = { t0: performance.now() };
+    const _wp = function (k) { _WT[k] = Math.round(performance.now() - _WT.t0); };
     const rnd = NC.mulberry32(20261218);
     const W = {
       aabbs: [], blocks: [], pickups: [], parked: [], trees: [], lamps: [], spinners: [], labels: [], walk: [],
@@ -892,6 +979,7 @@
     W.inWalk = function () { return false; };
     NC.groundH = function () { return 0.03; };
 
+    _wp('water');
     // ---------------------------------------------------------- 地面 / 水面 / 岛屿 / 绿地
     const gGeo = new THREE.PlaneGeometry(15400, 8800, 1, 1);
     {
@@ -1102,6 +1190,7 @@
         }
       }
     }
+    _wp('ground');
     // ---------------------------------------------------------- 路口检测：斑马线 + 红绿灯
     {
       const cs = 90, cells = new Map(), segs = [];
@@ -1257,6 +1346,7 @@
     scene.add(W.roadMesh);
     scene.add(fgMark.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.12 }), false));
 
+    _wp('junction');
     // ---------------------------------------------------------- 建筑（分块合并，控制 draw call）
     const CH = 1000, GX0 = -10500, GZ0 = -3985, GNX = 16, GNZ = 9;
     const chunks = [];
@@ -1333,7 +1423,9 @@
       const pal = stl.pal[Math.floor(hashf(bi * 3.7) * stl.pal.length)];
       const bright = 0.8 + hashf(bi * 9.1) * 0.2;
       const tint = lm ? lm[4] : [1, 1, 1];
-      const cr = pal[0] * bright * tint[0], cg = pal[1] * bright * tint[1], cb = pal[2] * bright * tint[2];
+      // F 批：楼体级暖冷色温微扰，消除相邻楼的塑料同色感
+      const warm = (hashf(bi * 13.3) - 0.5) * 0.09;
+      const cr = pal[0] * bright * tint[0] * (1 + warm), cg = pal[1] * bright * tint[1] * (1 + warm * 0.25), cb = pal[2] * bright * tint[2] * (1 - warm * 0.7);
       const y0 = -0.25;
       const floors = Math.max(1, Math.round((h - 0.2) / stl.floorH));
       const vTop = floors / 4;
@@ -1362,9 +1454,13 @@
         }
         const base = bk.p.length / 3;
         const vH = Math.max(0.25, (h - yb) / (stl.floorH * 4));
+        // F 批：每栋楼/每面独立 UV 相位与镜像，按整周期与整行对齐，消除全城立面重复
+        const uO = Math.floor(hashf(bi * 9.7 + i * 2.3) * 4);
+        const vO = Math.floor(hashf(bi * 6.1 + i * 4.7) * 4) * 0.25;
+        const uFlip = hashf(bi * 3.3 + i * 5.9) < 0.5 ? -1 : 1;
         bk.p.push(ax, yb, az, bx, yb, bz, bx, h, bz, ax, h, az);
         bk.n.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
-        bk.uv.push(0, 0, uT, 0, uT, vH, 0, vH);
+        bk.uv.push(uO, vO, uO + uT * uFlip, vO, uO + uT * uFlip, vO + vH, uO, vO + vH);
         bk.c.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
         bk.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
@@ -1436,6 +1532,7 @@
       }
     };
 
+    _wp('buildings');
     // ---------------------------------------------------------- 地名标签 & 招牌
     for (let i = 0; i < C.p.length; i++) W.labels.push({ x: C.p[i][0], z: C.p[i][1], t: C.p[i][2], kind: C.p[i][3] });
     W.addLabel = function (x, z, t) {
@@ -1450,13 +1547,19 @@
       W.signs.push(mesh);
     }
 
+    _wp('labels');
+    // ---------------------------------------------------------- 空间索引：AABB（先建索引，地标/种树/摆放道具的碰撞检测才不会全表线性扫描）
+    buildAabbGrid(W);
     // ---------------------------------------------------------- 地标 / 山体 / 橘子洲
     if (NC.OSM_HEROES) NC.OSM_HEROES.buildAll(scene, W);
+    _wp('heroes');
     buildIsland(scene, W, rnd);
+    _wp('island');
     buildLampsAndTrees(scene, W, rnd);
+    _wp('lampsTrees');
 
-    // ---------------------------------------------------------- 空间索引：AABB / 街区（先建索引，行车路线要按真实建筑轮廓避让）
-    buildAabbGrid(W);
+    _wp('landmarks');
+    // ---------------------------------------------------------- 街区索引（行车路线要按真实建筑轮廓避让）
     buildBlockGrid(W);
 
     // ---------------------------------------------------------- 行车路线（沿真实主干道双向车道）
@@ -1469,6 +1572,7 @@
 
     // ---------------------------------------------------------- 小地图底图
     W.minimap = buildMinimapBase();
+    _wp('end');
 
     return W;
   };
