@@ -19,6 +19,22 @@
     CS.box(g, pw + 0.8, 8, pd + 0.8, px, 2.4, pz, CS.mat(0x203a54, { roughness: 0.2, metalness: 0.75 }), 0, true);
     CS.box(g, pw + 0.8, 6, pd + 0.8, px, 14.8, pz, CS.mat(0x27425c, { roughness: 0.2, metalness: 0.75 }), 0, true);
     CS.box(g, pw + 2, 1.2, pd + 2, px, ph + 0.03, pz, CS.mat(0x8a857c, { roughness: 0.8 }));
+    // 裙楼幕墙竖向金属翼片（合并为单次绘制，打破大面积玻璃 flats）
+    const finG = new THREE.BoxGeometry(0.32, 7.6, 0.42), finItems = [];
+    for (let fx = px - pw / 2 + 6; fx <= px + pw / 2 - 6; fx += 6) {
+      if (Math.abs(fx + 250) < 22) continue; // 避让正面 LED 大屏
+      for (const sd of [-1, 1]) finItems.push({ g: finG, m: new THREE.Matrix4().makeTranslation(fx, 6.4, pz + sd * (pd / 2 + 0.45)) });
+    }
+    for (let fz = pz - pd / 2 + 6; fz <= pz + pd / 2 - 6; fz += 6) {
+      if (Math.abs(fz + 15) < 18) continue; // 避让东侧招牌
+      for (const sd of [-1, 1]) finItems.push({ g: finG, m: new THREE.Matrix4().makeRotationY(PI / 2).setPosition(px + sd * (pw / 2 + 0.45), 6.4, fz) });
+    }
+    const finMesh = new THREE.Mesh(CS.merge(finItems), CS.mat(0xb8b2a8, { roughness: 0.42, metalness: 0.55 }));
+    finMesh.castShadow = true; g.add(finMesh);
+    // 主入口雨棚与暖色灯槽
+    CS.box(g, 24, 0.55, 6, -250, 2.4, pz + pd / 2 + 3.0, CS.mat(0x2a3442, { roughness: 0.35, metalness: 0.6 }));
+    CS.box(g, 22.8, 0.12, 0.28, -250, 2.42, pz + pd / 2 + 5.85, CS.basic(0xffe0a8), 0, true);
+    for (const sd of [-1, 1]) CS.box(g, 0.42, 2.4, 0.42, -250 + sd * 10.2, 0.03, pz + pd / 2 + 5.4, CS.mat(0x9aa4b0, { roughness: 0.3, metalness: 0.7 }));
     // 裙楼屋顶花园与雕塑
     for (let i = 0; i < 7; i++) CS.box(g, 14, 1.4, 9, -430 + i * 52, ph + 1.2, 74, CS.mat(0x2f7a4a, { roughness: 0.95, flatShading: true }));
     CS.artFigure(g, -300, ph + 1.2, 58, 0x8ea4ba, 2.6, 0.3);
@@ -33,6 +49,12 @@
     const tip1 = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), CS.basic(0xff3b5c)); tip1.position.set(x, 455.4, z); g.add(tip1);
     const stripC = CS.basic(0xbfeaff);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) CS.box(g, 0.42, 384, 0.42, x + sx * 20.9, 18, z + sz * 19.9, stripC, 0, true);
+    // T1 设备层腰线（打断整块玻璃幕墙，强化竖向节奏）
+    const bandM = CS.mat(0x1b2836, { roughness: 0.48, metalness: 0.55 });
+    for (const by of [108, 226, 338]) {
+      CS.box(g, 42.6, 1.5, 40.6, x, by, z, bandM, 0, true);
+      CS.box(g, 42.9, 0.18, 40.9, x, by + 1.5, z, stripC, 0, true);
+    }
     CS.sign(g, '国金中心', 16, 3.4, x - 21.25, 390, z, -PI / 2, { bg: '#0e1626', fg: '#ffe6a8', glow: '#ffb040', font: 0.66 });
     CS.sign(g, '国金中心', 16, 3.4, x, 390, z + 20.25, 0, { bg: '#0e1626', fg: '#ffe6a8', glow: '#ffb040', font: 0.66 });
     CS.sign(g, '长沙IFS', 15, 3.0, x + 21.25, 392, z, PI / 2, { bg: '#0e1626', fg: '#9fe8ff', glow: '#38b6ff', font: 0.66 });
@@ -45,6 +67,10 @@
     const tip2 = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), CS.basic(0xffd27a)); tip2.position.set(x2, 316.6, z2); g.add(tip2);
     const stripW = CS.basic(0xffe6b0);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) CS.box(g, 0.36, 266, 0.36, x2 + sx * 16.9, 18, z2 + sz * 16.9, stripW, 0, true);
+    for (const by of [148, 238]) {
+      CS.box(g, 34.6, 1.4, 34.6, x2, by, z2, bandM, 0, true);
+      CS.box(g, 34.9, 0.18, 34.9, x2, by + 1.4, z2, stripW, 0, true);
+    }
     CS.sign(g, '国金中心', 13, 2.8, x2 - 17.25, 268, z2, -PI / 2, { bg: '#0e1626', fg: '#ffe6a8', glow: '#ffb040', font: 0.66 });
     CS.sign(g, '长沙IFS', 13, 2.8, x2, 268, z2 + 17.25, 0, { bg: '#0e1626', fg: '#c9e6ff', glow: '#4fa8ff', font: 0.62 });
     // 裙楼 LED 大屏与招牌
@@ -281,8 +307,10 @@
     CS.sign(g, '橘子洲头', 13 * s, 1.2 * s, cx + 9.6 * s, y0 + 0.35 * s, cz, PI / 2, { lit: true, bg: '#7d6a62', fg: '#ffd84a', font: 0.74 });
     CS.sign(g, '橘子洲头', 12 * s, 1.2 * s, cx, y0 + 0.35 * s, cz - 12.6 * s, PI, { lit: true, bg: '#7d6a62', fg: '#ffd84a', font: 0.74 });
     CS.sign(g, '橘子洲头', 12 * s, 1.2 * s, cx, y0 + 0.35 * s, cz + 12.6 * s, 0, { lit: true, bg: '#7d6a62', fg: '#ffd84a', font: 0.74 });
-    // 肩颈
-    B(12, 3.9, 17.5, 0, 3.93, 0, face); B(15.5, 1.2, 20.5, 0, 3.93, 0, face);
+    // 肩颈（宽平肩线 + 收胸，取代硬边方盒）
+    E(6.0, 1.7, 11.2, -0.6, 5.0, 0, face, 24, 16);
+    E(4.6, 2.6, 8.2, 0.2, 6.2, 0, face, 22, 16);
+    for (const sd of [-1, 1]) { const fold = E(4.0, 1.9, 1.4, -1.8, 4.8, sd * 8.6, stone, 14, 10); fold.rotation.x = sd * 0.16; }
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(4.4 * s, 5.4 * s, 3.4 * s, 18), face); neck.position.set(cx - 0.4 * s, y0 + 6.1 * s, cz); neck.castShadow = true; g.add(neck);
     // 头部（面向东 +x）
     E(8.4, 8.8, 7.6, 0.8, 15.6, 0, face, 24, 18);
@@ -290,6 +318,11 @@
     const h2 = E(7.8, 4.8, 7.6, -3.0, 21.6, 0, hair, 18, 12); h2.rotation.z = 0.28;
     E(4.8, 7.0, 7.9, -7.6, 15.6, 0, hair, 16, 12);
     const fr = E(3.4, 2.3, 7.3, 1.2, 23.1, 0, hair, 16, 12); fr.rotation.z = -0.32;
+    // 迎风飘扬的发束（细长椭球分层，勾勒侧影）
+    for (let k = 0; k < 3; k++) {
+      const lock = E(5.4 + k * 0.8, 0.85 + k * 0.15, 1.4, -9.2 - k * 1.4, 19.0 - k * 2.8, (k - 1) * 2.4, hair, 14, 10);
+      lock.rotation.z = -0.12 + k * 0.10;
+    }
     // 五官
     for (const sd of [-1, 1]) { B(1.25, 0.72, 3.5, 8.35, 17.45, sd * 2.75, dark, 0, true); B(0.5, 0.72, 2.3, 8.62, 15.95, sd * 2.6, dark, 0, true); }
     B(1.3, 4.0, 1.7, 9.15, 14.5, 0, face, 0, true); B(1.5, 1.0, 3.0, 9.45, 13.7, 0, face, 0, true);
@@ -300,6 +333,14 @@
     const rail = CS.mat(0xd8d2c6, { roughness: 0.8 });
     CS.box(g, 46, 0.16, 54, cx, 0.03, cz, CS.mat(0xbfb6a6, { roughness: 0.92 }), 0, true);
     for (const sd of [-1, 1]) { CS.box(g, 46, 0.9, 0.4, cx, y0 + 0.16, cz + sd * 27, rail); CS.box(g, 0.4, 0.9, 54, cx + sd * 23, y0 + 0.16, cz, rail); }
+    // 等距栏柱与基座四角夜间洗墙地灯
+    const postG = new THREE.BoxGeometry(0.3, 1.0, 0.3), postItems = [];
+    for (let px = cx - 21; px <= cx + 21; px += 3.5) for (const sd of [-1, 1]) postItems.push({ g: postG, m: new THREE.Matrix4().makeTranslation(px, y0 + 0.6, cz + sd * 27) });
+    for (let pz = cz - 24; pz <= cz + 24; pz += 3.5) for (const sd of [-1, 1]) postItems.push({ g: postG, m: new THREE.Matrix4().makeTranslation(cx + sd * 23, y0 + 0.6, pz) });
+    const posts = new THREE.Mesh(CS.merge(postItems), rail); posts.castShadow = true; g.add(posts);
+    const washM = CS.mat(0x3a3630, { roughness: 0.6, emissive: 0xffc878, emissiveIntensity: 0.1 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) CS.box(g, 1.2, 0.14, 1.2, cx + sx * 12.5 * s, y0 + 0.02, cz + sz * 16.5 * s, washM, 0, true);
+    if (NC.Env && NC.Env.reg) NC.Env.reg(washM, 0.05, 1.15);
     // 广场树与灯
     for (let i = 0; i < 8; i++) { const sx = i % 2 === 0 ? -1 : 1, sz = i < 4 ? -1 : 1; W.trees.push({ x: cx + sx * 20, z: cz + sz * (8 + (i % 4) * 5), s: 0.9, palm: true, y: 0.04 }); }
     for (let i = 0; i < 6; i++) W.lamps.push({ x: cx + (i % 2 === 0 ? -1 : 1) * 21, z: cz - 22 + i * 9, y: 0.05 });
