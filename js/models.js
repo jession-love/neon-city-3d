@@ -750,63 +750,98 @@
     taxiTexCache = t; return t;
   }
 
-  // 摩托车（开局赠送的「霓虹摩托」）：车架 / 油箱 / 座垫 / 双排气 / 前叉 / 圆灯
+  // 摩托车（开局赠送的「霓虹摩托」）：水滴油箱 / 桁架车架 / 双碟刹 / 十辐轮毂 / 仪表 / 双排气 / 圆灯日行环
   function makeMoto(color) {
     const S = NC.CAR_SPECS.moto;
     const g = new THREE.Group();
     const paintCol = color === undefined ? 0xff5a2d : color;
-    const paint = new THREE.MeshPhysicalMaterial({ color: paintCol, roughness: 0.26, metalness: 0.5, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.6 });
+    const paint = new THREE.MeshPhysicalMaterial({ color: paintCol, roughness: 0.22, metalness: 0.45, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.7 });
+    const stripe = new THREE.MeshPhysicalMaterial({ color: 0x1b2028, roughness: 0.3, metalness: 0.35, clearcoat: 0.9, envMapIntensity: 1.3 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.72, metalness: 0.35 });
+    const seatM = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.94, metalness: 0.02 });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x0d0e11, roughness: 0.95, metalness: 0.0 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xd6dae2, roughness: 0.12, metalness: 0.96, envMapIntensity: 1.9 });
-    const alloy = new THREE.MeshStandardMaterial({ color: 0x8f97a3, roughness: 0.28, metalness: 0.88, envMapIntensity: 1.1 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd6dae2, roughness: 0.11, metalness: 0.96, envMapIntensity: 1.95 });
+    const alloy = new THREE.MeshStandardMaterial({ color: 0x9ba3af, roughness: 0.26, metalness: 0.9, envMapIntensity: 1.2 });
     const steel = new THREE.MeshStandardMaterial({ color: 0x3d424a, roughness: 0.5, metalness: 0.8 });
-    const engineM = new THREE.MeshStandardMaterial({ color: 0x2a2e35, roughness: 0.55, metalness: 0.7 });
+    const disc = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.36, metalness: 0.88, envMapIntensity: 1.2 });
+    const engineM = new THREE.MeshStandardMaterial({ color: 0x2a2e35, roughness: 0.5, metalness: 0.72 });
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x101d2c, roughness: 0.06, metalness: 0.25, transparent: true, opacity: 0.58, envMapIntensity: 1.8, depthWrite: false });
     const headMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, emissive: 0xfff2d0, emissiveIntensity: 2.8, roughness: 0.18, metalness: 0.3 });
     const tailMat = new THREE.MeshStandardMaterial({ color: 0x5c0c14, emissive: 0xff1a28, emissiveIntensity: 1.8, roughness: 0.3 });
+    const amber = new THREE.MeshStandardMaterial({ color: 0xd48a18, emissive: 0xffb030, emissiveIntensity: 0.9, roughness: 0.24 });
 
-    const paintParts = [], darkParts = [], chromeParts = [], headParts = [], tailParts = [], engineParts = [];
+    const paintParts = [], stripeParts = [], darkParts = [], seatParts = [], chromeParts = [], headParts = [], tailParts = [], engineParts = [], amberParts = [], glassParts = [];
     const P = (arr, geo, x, y, z, rx, ry, rz, sx, sy, sz) => arr.push(placed(geo, x, y, z, rx, ry, rz, sx, sy, sz));
     const tube = (arr, r, len, x, y0, z0, y1, z1) => arr.push(placedBetween(new THREE.CylinderGeometry(r, r, len, 8), x, y0, z0, y1, z1));
 
-    // 发动机 / 车架
-    P(engineParts, new THREE.BoxGeometry(0.34, 0.36, 0.46), 0, 0.47, 0.0);
-    P(engineParts, new THREE.BoxGeometry(0.26, 0.22, 0.3), 0, 0.62, 0.08);
-    P(engineParts, new THREE.CylinderGeometry(0.1, 0.1, 0.32, 10), 0, 0.52, 0.26, 0, 0, Math.PI / 2);
-    tube(darkParts, 0.04, 0.62, 0, 0.56, 0.02, 0.94, 0.46);
+    // 发动机（散热鳍片）+ 桁架车架 + 水箱格栅
+    P(engineParts, new THREE.BoxGeometry(0.32, 0.34, 0.42), 0, 0.47, 0.0);
+    P(engineParts, new THREE.BoxGeometry(0.26, 0.20, 0.28), 0, 0.63, 0.08);
+    for (let i = 0; i < 5; i++) P(chromeParts, new THREE.BoxGeometry(0.36, 0.012, 0.34), 0, 0.40 + i * 0.048, 0.0);
+    P(engineParts, new THREE.CylinderGeometry(0.10, 0.10, 0.30, 12), 0, 0.52, 0.25, 0, 0, Math.PI / 2);
+    P(darkParts, new THREE.BoxGeometry(0.24, 0.28, 0.05), 0, 0.52, 0.50, 0.22, 0, 0);
+    for (let i = 0; i < 5; i++) P(chromeParts, new THREE.BoxGeometry(0.20, 0.01, 0.012), 0, 0.43 + i * 0.045, 0.525);
+    tube(darkParts, 0.036, 0.66, 0, 0.56, 0.02, 0.94, 0.46);
     for (const sx of [-1, 1]) {
-      // 后摇臂 / 后减震 / 脚踏
-      P(darkParts, new THREE.BoxGeometry(0.05, 0.08, 0.66), sx * 0.1, 0.36, -0.4);
-      P(chromeParts, new THREE.CylinderGeometry(0.022, 0.022, 0.36, 6), sx * 0.12, 0.53, -0.52, 0.42, 0, 0);
-      // 前叉（上段镀铬 + 下段深色）
+      tube(chromeParts, 0.018, 0.62, sx * 0.13, 0.34, -0.34, 0.58, 0.06);
+      tube(chromeParts, 0.018, 0.58, sx * 0.13, 0.58, 0.06, 0.90, 0.34);
+      // 后摇臂 / 后减震（弹簧圈） / 脚踏 / 链条护罩
+      P(darkParts, new THREE.BoxGeometry(0.05, 0.08, 0.66), sx * 0.11, 0.36, -0.4);
+      P(chromeParts, new THREE.CylinderGeometry(0.022, 0.022, 0.38, 6), sx * 0.13, 0.53, -0.52, 0.42, 0, 0);
+      for (let k = 0; k < 5; k++) P(darkParts, new THREE.TorusGeometry(0.034, 0.008, 5, 10), sx * 0.13, 0.44 + k * 0.052, -0.56, Math.PI / 2, 0, 0);
+      P(darkParts, new THREE.BoxGeometry(0.09, 0.025, 0.12), sx * 0.24, 0.32, -0.08);
+      // 前叉（上段镀铬 + 下段深色 + 防尘套）
       tube(chromeParts, 0.036, 0.70, sx * 0.095, 0.31, 0.74, 0.96, 0.52);
       tube(darkParts, 0.05, 0.33, sx * 0.095, 0.31, 0.74, 0.6, 0.645);
-      // 排气管 + 消音器
+      for (let k = 0; k < 3; k++) P(darkParts, new THREE.CylinderGeometry(0.055, 0.055, 0.025, 8), sx * 0.095, 0.56 + k * 0.04, 0.67 + k * -0.026, 0.62, 0, 0);
+      // 排气管 + 消音器（尾段斜切）
       P(chromeParts, new THREE.CylinderGeometry(0.032, 0.032, 0.86, 8), sx * 0.16, 0.33, -0.3, Math.PI / 2 * 0.94, 0, 0);
-      P(chromeParts, new THREE.CylinderGeometry(0.064, 0.05, 0.52, 10), sx * 0.19, 0.43, -0.72, Math.PI / 2 * 0.96, 0, 0);
-      // 车把 / 握把 / 后视镜
+      P(chromeParts, new THREE.CylinderGeometry(0.064, 0.05, 0.52, 12), sx * 0.19, 0.43, -0.72, Math.PI / 2 * 0.96, 0, 0);
+      P(darkParts, new THREE.CylinderGeometry(0.044, 0.044, 0.02, 10), sx * 0.19, 0.45, -0.98, Math.PI / 2 * 0.96, 0, 0);
+      // 车把 / 握把 / 拉杆 / 后视镜
       P(darkParts, new THREE.CylinderGeometry(0.032, 0.032, 0.14, 8), sx * 0.33, 1.05, 0.46, 0, 0, Math.PI / 2);
       P(chromeParts, new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), sx * 0.33, 1.14, 0.46, 0, 0, sx * -0.5);
+      P(chromeParts, new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), sx * 0.26, 1.03, 0.49, 0, 0, sx * 0.4);
       P(darkParts, new THREE.BoxGeometry(0.14, 0.08, 0.026), sx * 0.39, 1.24, 0.46);
+      // 转向灯（前 / 后）
+      P(amberParts, new THREE.BoxGeometry(0.075, 0.032, 0.03), sx * 0.16, 0.86, 0.60);
+      P(amberParts, new THREE.BoxGeometry(0.07, 0.03, 0.03), sx * 0.15, 0.72, -0.96);
     }
-    // 油箱 / 座垫 / 尾部
-    P(paintParts, new THREE.SphereGeometry(1, 18, 12), 0, 0.86, 0.2, 0, 0, 0, 0.21, 0.155, 0.38);
-    P(darkParts, new THREE.BoxGeometry(0.3, 0.1, 0.56), 0, 0.82, -0.32, -0.05, 0, 0);
-    P(paintParts, new THREE.BoxGeometry(0.26, 0.15, 0.36), 0, 0.82, -0.72, -0.16, 0, 0);
-    P(paintParts, new THREE.BoxGeometry(0.2, 0.1, 0.2), 0, 0.74, -0.94, -0.32, 0, 0);
-    // 上下联板 / 车把横管
+    // 水滴油箱（双椭球拼合 + 油箱盖 + 侧护板 + 赛车条纹）
+    P(paintParts, new THREE.SphereGeometry(1, 20, 14), 0, 0.87, 0.24, 0, 0, 0, 0.215, 0.15, 0.34);
+    P(paintParts, new THREE.SphereGeometry(1, 18, 12), 0, 0.83, 0.02, 0, 0, 0, 0.19, 0.13, 0.22);
+    P(stripeParts, new THREE.BoxGeometry(0.045, 0.012, 0.44), 0, 1.005, 0.22, -0.08, 0, 0);
+    P(chromeParts, new THREE.CylinderGeometry(0.036, 0.04, 0.018, 12), 0, 1.01, 0.34);
+    for (const sx of [-1, 1]) {
+      P(stripeParts, new THREE.BoxGeometry(0.018, 0.09, 0.24), sx * 0.19, 0.78, 0.18, 0, 0, sx * 0.25);
+      P(paintParts, new THREE.BoxGeometry(0.035, 0.24, 0.42), sx * 0.16, 0.60, 0.02, 0, 0, sx * 0.18);
+    }
+    // 阶梯双座垫 + 尾壳 + 后扶手
+    P(seatParts, new THREE.BoxGeometry(0.28, 0.09, 0.34), 0, 0.82, -0.24, -0.04, 0, 0);
+    P(seatParts, new THREE.BoxGeometry(0.26, 0.105, 0.30), 0, 0.86, -0.54, -0.06, 0, 0);
+    P(stripeParts, new THREE.BoxGeometry(0.24, 0.014, 0.62), 0, 0.875, -0.39, -0.05, 0, 0);
+    P(paintParts, new THREE.SphereGeometry(1, 16, 10), 0, 0.82, -0.78, 0, 0, 0, 0.15, 0.09, 0.28);
+    P(paintParts, new THREE.BoxGeometry(0.22, 0.11, 0.22), 0, 0.75, -0.96, -0.30, 0, 0);
+    for (const sx of [-1, 1]) P(chromeParts, new THREE.CylinderGeometry(0.012, 0.012, 0.36, 6), sx * 0.11, 0.85, -0.78, Math.PI / 2, 0, 0);
+    // 上下联板 / 车把横管 / 双圆仪表
     P(darkParts, new THREE.BoxGeometry(0.25, 0.05, 0.1), 0, 0.98, 0.51);
     P(chromeParts, new THREE.CylinderGeometry(0.022, 0.022, 0.74, 8), 0, 1.05, 0.46, 0, 0, Math.PI / 2);
-    // 圆灯 + 小风挡
-    P(darkParts, new THREE.CylinderGeometry(0.108, 0.096, 0.16, 16), 0, 0.94, 0.6, Math.PI / 2, 0, 0);
-    P(headParts, new THREE.CylinderGeometry(0.09, 0.09, 0.02, 16), 0, 0.94, 0.685, Math.PI / 2, 0, 0);
-    P(darkParts, new THREE.BoxGeometry(0.26, 0.17, 0.02), 0, 1.05, 0.56, -0.38, 0, 0);
-    // 前后挡泥板
-    P(paintParts, new THREE.BoxGeometry(0.16, 0.045, 0.54), 0, 0.64, 0.76, 0.1, 0, 0);
+    for (const sx of [-1, 1]) {
+      P(darkParts, new THREE.CylinderGeometry(0.042, 0.042, 0.03, 12), sx * 0.055, 1.03, 0.54, -0.45, 0, 0);
+      P(chromeParts, new THREE.TorusGeometry(0.04, 0.005, 5, 12), sx * 0.055, 1.045, 0.552, -0.45, 0, 0);
+    }
+    // 圆灯 + 镀铬灯圈 + 日行环 + 熏黑风挡
+    P(darkParts, new THREE.CylinderGeometry(0.108, 0.096, 0.16, 18), 0, 0.94, 0.6, Math.PI / 2, 0, 0);
+    P(chromeParts, new THREE.TorusGeometry(0.098, 0.012, 6, 18), 0, 0.94, 0.682, 0, 0, 0);
+    P(headParts, new THREE.CylinderGeometry(0.088, 0.088, 0.02, 18), 0, 0.94, 0.685, Math.PI / 2, 0, 0);
+    P(glassParts, new THREE.BoxGeometry(0.26, 0.18, 0.014), 0, 1.06, 0.56, -0.38, 0, 0);
+    // 前后挡泥板（弧形分段）
+    for (let i = 0; i < 3; i++) P(paintParts, new THREE.BoxGeometry(0.17, 0.035, 0.20), 0, 0.66 - Math.abs(i - 1) * 0.03, 0.66 + i * 0.15, 0.12 + (i - 1) * 0.22, 0, 0);
     P(paintParts, new THREE.BoxGeometry(0.18, 0.04, 0.48), 0, 0.66, -0.86, -0.35, 0, 0);
-    // 尾灯 / 牌照
+    // 尾灯 / 牌照 / 侧撑
     P(tailParts, new THREE.BoxGeometry(0.14, 0.055, 0.04), 0, 0.76, -1.02, -0.22, 0, 0);
     P(darkParts, new THREE.BoxGeometry(0.22, 0.13, 0.025), 0, 0.58, -1.0, -0.28, 0, 0);
+    P(chromeParts, new THREE.CylinderGeometry(0.012, 0.012, 0.34, 6), -0.16, 0.16, -0.18, 0, 0, 0.48);
     const plateMat = new THREE.MeshStandardMaterial({ map: plateTex(), roughness: 0.42, metalness: 0.2 });
     const pr = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), plateMat); pr.position.set(0, 0.58, -1.015); pr.rotation.set(0.28, Math.PI, 0); g.add(pr);
 
@@ -816,16 +851,21 @@
       const mesh = new THREE.Mesh(mergeParts(parts), material);
       mesh.castShadow = shadow !== false; mesh.receiveShadow = true; g.add(mesh); return mesh;
     };
-    mkMesh(paintParts, paint); mkMesh(darkParts, dark); mkMesh(chromeParts, chrome); mkMesh(engineParts, engineM);
-    mkMesh(headParts, headMat, false); mkMesh(tailParts, tailMat, false);
+    mkMesh(paintParts, paint); mkMesh(stripeParts, stripe); mkMesh(darkParts, dark); mkMesh(seatParts, seatM);
+    mkMesh(chromeParts, chrome); mkMesh(engineParts, engineM);
+    mkMesh(headParts, headMat, false); mkMesh(tailParts, tailMat, false); mkMesh(amberParts, amber, false);
+    mkMesh(glassParts, glass, false);
 
-    // 车轮（细胎 + 五辐轮毂）
+    // 车轮（细胎 + 十辐轮毂 + 通风碟刹 + 卡钳）
     function makeWheel(z, w) {
       const r = S.wr, wg = new THREE.Group(); wg.position.set(0, r, z);
-      const tire = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.008, r - 0.008, w, 24), rubber); tire.rotation.z = Math.PI / 2; tire.castShadow = true; wg.add(tire);
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w + 0.014, 18), alloy); rim.rotation.z = Math.PI / 2; wg.add(rim);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w + 0.07, 10), steel); hub.rotation.z = Math.PI / 2; wg.add(hub);
-      for (let i = 0; i < 5; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(w + 0.022, r * 1.16, 0.045), alloy); sp.rotation.x = i * Math.PI / 5; wg.add(sp); }
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.008, r - 0.008, w, 28), rubber); tire.rotation.z = Math.PI / 2; tire.castShadow = true; wg.add(tire);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.62, w + 0.014, 22), alloy); rim.rotation.z = Math.PI / 2; wg.add(rim);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(r * 0.62, 0.012, 6, 22), chrome); lip.rotation.y = Math.PI / 2; lip.position.x = w * 0.5 + 0.008; wg.add(lip);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w + 0.07, 12), steel); hub.rotation.z = Math.PI / 2; wg.add(hub);
+      for (let i = 0; i < 10; i++) { const sp = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, r * 1.18, 0.026), alloy); sp.rotation.x = i * Math.PI / 10; wg.add(sp); }
+      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.46, r * 0.46, 0.012, 20), disc); rotor.rotation.z = Math.PI / 2; rotor.position.x = -w * 0.5 - 0.012; wg.add(rotor);
+      const cal = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.11, 0.07), dark); cal.position.set(-w * 0.5 - 0.02, r * 0.22, -r * 0.32); wg.add(cal);
       g.add(wg); return wg;
     }
     const rearW = makeWheel(S.axR, 0.15), frontW = makeWheel(S.axF, 0.12);

@@ -78,10 +78,31 @@
     if (!tpl || !NC.CAR_SPECS[type]) return null;
     const spec = NC.CAR_SPECS[type];
     const inst = tpl.clone(true);
-    // 克隆主材质以便单辆改色/喷漆
+    // 每辆车独立材质实例，统一车漆/玻璃/轮胎/镀铬的 PBR 参数，避免精模与程序化车风格割裂
+    const cloned = new Set();
+    function own(m) { if (!m || cloned.has(m)) return m; const c = m.clone(); cloned.add(m); return c; }
+    inst.traverse(function (o) {
+      if (!o.isMesh) return;
+      o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
+      o.castShadow = true; o.receiveShadow = true;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      ms.forEach(function (m) {
+        if (!m) return;
+        const nm = (m.name || '').toLowerCase();
+        if (/glass|window|windshield/.test(nm)) {
+          m.transparent = true; m.opacity = Math.min(m.opacity === undefined ? 0.6 : m.opacity, 0.62);
+          m.roughness = 0.06; m.metalness = 0.35; m.envMapIntensity = 1.85; m.depthWrite = false;
+        } else if (/tire|rubber|tyre/.test(nm)) {
+          m.roughness = 0.88; m.metalness = 0.02; m.envMapIntensity = 0.35;
+        } else if (/chrome|metal|rim|alloy/.test(nm)) {
+          m.roughness = 0.18; m.metalness = 0.88; m.envMapIntensity = 1.65;
+        } else m_tweak(m);
+        m.needsUpdate = true;
+      });
+    });
     let mainMat = null;
-    inst.traverse(function (o) { if (o.isMesh && !mainMat) { o.material = o.material.clone(); mainMat = o.material; o.castShadow = true; o.receiveShadow = true; m_tweak(o.material); } });
-    function m_tweak(m) { m.roughness = Math.min(0.55, Math.max(0.28, m.roughness === undefined ? 0.4 : m.roughness)); m.metalness = Math.min(0.45, Math.max(0.08, m.metalness === undefined ? 0.2 : m.metalness)); m.envMapIntensity = 1.5; m.needsUpdate = true; }
+    inst.traverse(function (o) { if (o.isMesh && !mainMat) mainMat = Array.isArray(o.material) ? o.material[0] : o.material; });
+    function m_tweak(m) { m.roughness = Math.min(0.55, Math.max(0.28, m.roughness === undefined ? 0.4 : m.roughness)); m.metalness = Math.min(0.45, Math.max(0.08, m.metalness === undefined ? 0.2 : m.metalness)); m.envMapIntensity = 1.5; }
 
     const outer = normalizeModel(inst, spec.l, spec.w);
     const g = new THREE.Group();

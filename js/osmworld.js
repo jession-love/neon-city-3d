@@ -106,18 +106,21 @@
       const lg = g.createLinearGradient(0, y0, 0, y0 + h); lg.addColorStop(0, 'rgba(30,28,24,0.15)'); lg.addColorStop(1, 'rgba(30,28,24,0)');
       g.fillStyle = lg; g.fillRect(x, y0, w, h);
     }
-    const cell = S / 4, rowH = S / 4;
+    const COLS = 6, cell = S / COLS, rowH = S / 4;
     for (let row = 0; row < 4; row++) {
       const y = row * rowH;
       // 楼板分隔线
       g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(0, y, S, 3);
       g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(0, y + 3, S, 3);
       if (o.band) { g.fillStyle = o.band; g.fillRect(0, y + rowH - 12, S, 12); }
-      for (let col = 0; col < 4; col++) {
-        const x = col * cell, m = o.margin * 2, wy = y + o.top * 2, wh = o.winH * 2, ww = cell - 2 * m;
+      for (let col = 0; col < COLS; col++) {
+        const x = col * cell, m = o.margin * 1.35, wy = y + o.top * 2, wh = o.winH * 2, ww = cell - 2 * m;
+        // 竖向壁柱微高光（打破大片均匀墙面）
+        g.fillStyle = 'rgba(255,255,255,0.045)'; g.fillRect(x + 1, y, 2, rowH);
+        g.fillStyle = 'rgba(0,0,0,0.06)'; g.fillRect(x + 3, y, 1.5, rowH);
         // 窗洞阴影 + 窗框
-        g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(x + m - 6, wy - 6, ww + 12, wh + 12);
-        g.fillStyle = o.frame || 'rgba(232,229,220,0.6)'; g.fillRect(x + m - 3, wy - 3, ww + 6, wh + 6);
+        g.fillStyle = 'rgba(0,0,0,0.26)'; g.fillRect(x + m - 5, wy - 5, ww + 10, wh + 10);
+        g.fillStyle = o.frame || 'rgba(232,229,220,0.6)'; g.fillRect(x + m - 2.5, wy - 2.5, ww + 5, wh + 5);
         // 玻璃
         const lit = r() < o.lit;
         const gg = g.createLinearGradient(0, wy, 0, wy + wh);
@@ -130,6 +133,7 @@
           g.fillStyle = 'rgba(40,26,16,0.28)'; g.fillRect(x + m, wy + wh * 0.7, ww, wh * 0.3);
           if (r() < 0.55) { g.fillStyle = 'rgba(44,28,18,0.38)'; g.fillRect(x + m + ww * (0.15 + r() * 0.55), wy + wh * 0.42, ww * 0.15, wh * 0.58); }
           if (r() < 0.4) { g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(x + m, wy, ww, wh * 0.16); }
+          if (r() < 0.45) { g.fillStyle = 'rgba(30,22,16,0.34)'; g.fillRect(x + m + ww * 0.1, wy + wh * 0.82, ww * 0.8, wh * 0.18); }
         } else {
           const p = r();
           if (p < 0.32) {
@@ -137,13 +141,15 @@
             g.fillRect(x + m, wy, ww * (0.16 + r() * 0.3), wh); g.fillRect(x + m + ww * (0.68 + r() * 0.28), wy, ww * 0.32, wh);
           } else if (p < 0.52) {
             g.fillStyle = 'rgba(255,255,255,0.09)'; for (let yy = wy + 4; yy < wy + wh; yy += 9) g.fillRect(x + m, yy, ww, 3);
+          } else {
+            g.fillStyle = 'rgba(10,14,22,0.16)'; g.fillRect(x + m, wy + wh * 0.55, ww, wh * 0.45);
           }
         }
         // 玻璃斜向反光
         g.fillStyle = 'rgba(255,255,255,0.13)'; g.beginPath(); g.moveTo(x + m, wy); g.lineTo(x + m + ww * 0.52, wy); g.lineTo(x + m, wy + wh * 0.62); g.closePath(); g.fill();
         // 中梃 / 横档
-        g.fillStyle = 'rgba(20,22,26,0.55)'; g.fillRect(x + m + ww * 0.5 - 1.5, wy, 3, wh);
-        if (o.mullH) g.fillRect(x + m, wy + wh * 0.34, ww, 3);
+        g.fillStyle = 'rgba(20,22,26,0.55)'; g.fillRect(x + m + ww * 0.5 - 1.2, wy, 2.4, wh);
+        if (o.mullH) g.fillRect(x + m, wy + wh * 0.34, ww, 2.5);
         // 窗台
         if (o.sill) { g.fillStyle = o.sill; g.fillRect(x + m - 6, wy + wh + 2, ww + 12, 5); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + m - 6, wy + wh + 7, ww + 12, 3); }
         // 空调外机
@@ -359,13 +365,13 @@
   function granitePaverTex() {
     const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d'); const r = NC.mulberry32(88231);
-    g.fillStyle = '#66686c'; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#8c8c89'; g.fillRect(0, 0, S, S);
     const N = 4, cell = S / N;
     for (let iy = 0; iy < N; iy++) for (let ix = 0; ix < N; ix++) {
-      const v = 0.94 + r() * 0.11, x0 = ix * cell, y0 = iy * cell;
-      const base = Math.round(126 * v);
+      const v = 0.96 + r() * 0.07, x0 = ix * cell, y0 = iy * cell;
+      const base = Math.round(134 * v);
       g.fillStyle = 'rgb(' + base + ',' + (base + 1) + ',' + (base + 3) + ')';
-      g.fillRect(x0 + 2, y0 + 2, cell - 4, cell - 4);
+      g.fillRect(x0 + 1.3, y0 + 1.3, cell - 2.6, cell - 2.6);
       // 细颗粒麻点（大量 1~2px 点，近似真花岗岩晶体）
       for (let k = 0; k < 2400; k++) {
         const px = x0 + 2 + r() * (cell - 4), py = y0 + 2 + r() * (cell - 4), p = r();
@@ -458,6 +464,56 @@
     return t;
   }
 
+  // 无缝养护沥青：只取 CC0 实拍沥青的高频骨料细节（丢弃大尺度裂纹），叠加可平铺噪声做宏观斑驳
+  function cleanAsphaltTex() {
+    const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), img = g.createImageData(S, S), p = img.data;
+    const src = NC.CC0 && NC.CC0.ready ? NC.CC0.get('asphalt_diff') : null;
+    let hp = null;
+    if (src && src.image) {
+      const sc = document.createElement('canvas'); sc.width = sc.height = S;
+      const sg = sc.getContext('2d'); sg.drawImage(src.image, 0, 0, S, S);
+      let sd; try { sd = sg.getImageData(0, 0, S, S); } catch (e) { sd = null; }
+      if (sd) {
+        const d = sd.data, lum = new Float32Array(S * S), tmp = new Float32Array(S * S), mean = new Float32Array(S * S), R = 6;
+        for (let i = 0, j = 0; i < d.length; i += 4, j++) lum[j] = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+        for (let y = 0; y < S; y++) {
+          let s = 0; for (let k = -R; k <= R; k++) s += lum[y * S + ((k + S) % S)];
+          for (let x = 0; x < S; x++) { tmp[y * S + x] = s / (2 * R + 1); s += lum[y * S + ((x + R + 1) % S)] - lum[y * S + ((x - R + S) % S)]; }
+        }
+        for (let x = 0; x < S; x++) {
+          let s = 0; for (let k = -R; k <= R; k++) s += tmp[((k + S) % S) * S + x];
+          for (let y = 0; y < S; y++) { mean[y * S + x] = s / (2 * R + 1); s += tmp[((y + R + 1) % S) * S + x] - tmp[((y - R + S) % S) * S + x]; }
+        }
+        hp = new Float32Array(S * S);
+        for (let j = 0; j < S * S; j++) hp[j] = Math.max(-20, Math.min(20, (lum[j] - mean[j]) * 255));
+      }
+    }
+    function tileNoise(N, seed) {
+      const a = new Float32Array(N * N), r = NC.mulberry32(seed);
+      for (let i = 0; i < a.length; i++) a[i] = r() * 2 - 1;
+      return function (x, y) {
+        const fx = x * N / S, fy = y * N / S, ix = Math.floor(fx), iy = Math.floor(fy);
+        const tx = fx - ix, ty = fy - iy, ux = tx * tx * (3 - 2 * tx), uy = ty * ty * (3 - 2 * ty);
+        const x0 = ((ix % N) + N) % N, y0 = ((iy % N) + N) % N, x1 = (x0 + 1) % N, y1 = (y0 + 1) % N;
+        const a0 = a[y0 * N + x0] * (1 - ux) + a[y0 * N + x1] * ux;
+        const a1 = a[y1 * N + x0] * (1 - ux) + a[y1 * N + x1] * ux;
+        return a0 * (1 - uy) + a1 * uy;
+      };
+    }
+    const n8 = tileNoise(8, 101), n24 = tileNoise(24, 202), r = NC.mulberry32(55123);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const j = y * S + x, k = j * 4;
+      const macro = n8(x, y) * 9 + n24(x, y) * 5;
+      const grain = (r() - 0.5) * 15 + (r() < 0.025 ? (r() - 0.35) * 32 : 0);
+      const v = Math.max(86, Math.min(178, 130 + macro + grain + (hp ? hp[j] * 0.65 : 0)));
+      p[k] = v; p[k + 1] = v + 1; p[k + 2] = v + 3; p[k + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 16;
+    return t;
+  }
+
   // 建筑风格表：st 0 低层住宅 1 中层住宅 2 高层住宅 3 商业 4 公共 5 工业 6 写字楼 7 商场
   const STYLE = [
     { key: 'res0', tileW: 11, floorH: 3.1, cols: 4, pal: [[0.72, 0.66, 0.58], [0.66, 0.62, 0.56], [0.6, 0.57, 0.52], [0.7, 0.64, 0.56], [0.56, 0.54, 0.52], [0.64, 0.55, 0.47], [0.62, 0.5, 0.44]], roof: [[0.15, 0.155, 0.175], [0.19, 0.125, 0.105], [0.17, 0.17, 0.19], [0.13, 0.14, 0.16]] },
@@ -524,7 +580,7 @@
       paintCream: facadeTex({ mat: 'paint', texKey: 'stucco_diff', texAlpha: 0.36, wall: '#ede4d4', glass: '#627f99', glass2: '#526c87', litCol: '#ffdfa4', lit: 0.12, margin: 12, top: 11, winH: 33, balcony: 'rgba(120,104,88,0.7)', rail: 'glass', ac: 0.28, seed: 117 }),
       pave: paveTex(),
       shop0: shopTex(4242, 0), shop1: shopTex(9117, 13), shop2: shopTex(5521, 29), shop3: shopTex(8834, 47),
-      asphalt: asphaltTex(), gp: granitePaverTex(),
+      asphalt: cleanAsphaltTex(), gp: granitePaverTex(),
     };
     // PBR：法线贴图 + 自发光遮罩（亮灯的窗户/店招/橱窗）
     const N = {}, E = {};
@@ -532,7 +588,7 @@
       N[k] = normalFromTex(T[k], k === 'glass' || k === 'glassSilver' ? 0.55 : 0.95);
       if (T[k].emTex) E[k] = T[k].emTex;
     });
-    N.asphalt = normalFromTex(T.asphalt, 0.28);
+    N.asphalt = normalFromTex(T.asphalt, 0.20);
     // CC0 写实贴图（若有）：路面与人行道使用实拍漫反射/法线/粗糙度
     const cc0 = NC.CC0 && NC.CC0.ready ? NC.CC0 : null;
     if (cc0) {
@@ -570,9 +626,9 @@
       shop0: shopMat('shop0'), shop1: shopMat('shop1'), shop2: shopMat('shop2'), shop3: shopMat('shop3'),
       // 人行道：花岗岩方砖（CC0 precast_stone_paving）
       pave: std(T.gp, 'gp', {
-        color: 0xffffff, roughness: 0.80, metalness: 0.02, envMapIntensity: 0.32,
+        color: 0xf6f4f0, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.32,
         normalMap: N.gp, roughnessMap: null,
-        normalScale: new THREE.Vector2(0.42, 0.42),
+        normalScale: new THREE.Vector2(0.26, 0.26),
       }),
       // 广场铺装：小方砖（CC0 square_brick_paving）
       plaza: new THREE.MeshStandardMaterial({
@@ -611,10 +667,10 @@
         roughness: 0.76, metalness: 0.02, envMapIntensity: 0.28, vertexColors: true,
         color: 0xf4f3f0,
       }),
-      road: std(cc0 ? cc0.get('asphalt_diff') || T.asphalt : T.asphalt, 'asphalt', {
-        color: cc0 ? 0xeef1f5 : 0xd2d6dc, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.05,
-        normalMap: cc0 ? cc0.get('asphalt_nor') || N.asphalt : N.asphalt,
-        roughnessMap: T.asphaltRough || null, normalScale: new THREE.Vector2(0.55, 0.55),
+      road: std(T.asphalt, 'asphalt', {
+        color: 0xd9dde3, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.07,
+        normalMap: N.asphalt,
+        roughnessMap: T.asphaltRough || null, normalScale: new THREE.Vector2(0.36, 0.36),
       }),
       roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.2 }),
     };
@@ -920,7 +976,7 @@
     // 道路（按等级合并 + 桥面提亮）；两侧人行道 / 路缘石 / 车道线
     const SW = [5.5, 5, 4.2, 3.6, 3, 2.2, 1.6, 0, 0, 2]; // 人行道宽度(m)
     const fgRoad = new FlatGeo();
-    fgRoad.uvOn = true; fgRoad.uvScale = 0.22;
+    fgRoad.uvOn = true; fgRoad.uvScale = 0.32;
     const fgWalk = new WalkGeo();
     const fgTactile = new WalkGeo();
     const fgCurb = new QuadGeo();
@@ -943,8 +999,10 @@
         const ex = ux * Math.min(hw * 0.6, L * 0.5), ez = uz * Math.min(hw * 0.6, L * 0.5);
         const a0x = ax - ex - nx * hw, a0z = az - ez - nz * hw, a1x = ax - ex + nx * hw, a1z = az - ez + nz * hw;
         const b0x = bx + ex - nx * hw, b0z = bz + ez - nz * hw, b1x = bx + ex + nx * hw, b1z = bz + ez + nz * hw;
-        fgRoad.tri(a0x, y, a0z, b0x, y, b0z, b1x, y, b1z, cr, cg, cb);
-        fgRoad.tri(a0x, y, a0z, b1x, y, b1z, a1x, y, a1z, cr, cg, cb);
+        // 分段宏观色差：打破长直路同一张沥青贴图的机械重复
+        const mv = 0.94 + hashf(i * 3.17 + k * 0.73) * 0.10, mr = cr * mv, mg = cg * mv, mb = cb * mv;
+        fgRoad.tri(a0x, y, a0z, b0x, y, b0z, b1x, y, b1z, mr, mg, mb);
+        fgRoad.tri(a0x, y, a0z, b1x, y, b1z, a1x, y, a1z, mr, mg, mb);
         // 人行道（两侧）：花岗岩方砖贴图（4×4 块/周期，约 2.2m 一周期）+ 盲道 + 路缘石
         if (sw > 0 && !bridge) {
           const vl = L / 2.4, vw = sw / 2.4, br = 0.96 + hashf(i * 2.3 + k) * 0.08;
@@ -986,11 +1044,12 @@
             // 中心黄色虚线
             for (let d = 4; d < L - 4; d += 14) {
               const c0x = ax + ux * d, c0z = az + uz * d, c1x = ax + ux * (d + 5), c1z = az + uz * (d + 5);
-              const mw = cls <= 1 ? 0.2 : 0.17;
+              const mw = cls <= 1 ? 0.16 : 0.14;
               const q0x = c0x - nx * mw, q0z = c0z - nz * mw, q1x = c0x + nx * mw, q1z = c0z + nz * mw;
               const q2x = c1x + nx * mw, q2z = c1z + nz * mw, q3x = c1x - nx * mw, q3z = c1z - nz * mw;
-              fgMark.tri(q0x, my, q0z, q2x, my, q2z, q1x, my, q1z, 0.86, 0.68, 0.22);
-              fgMark.tri(q0x, my, q0z, q3x, my, q3z, q2x, my, q2z, 0.86, 0.68, 0.22);
+              const ww = 0.84 + hashf(i * 5.1 + d * 0.37) * 0.16;
+              fgMark.tri(q0x, my, q0z, q2x, my, q2z, q1x, my, q1z, 0.72 * ww, 0.56 * ww, 0.22 * ww);
+              fgMark.tri(q0x, my, q0z, q3x, my, q3z, q2x, my, q2z, 0.72 * ww, 0.56 * ww, 0.22 * ww);
             }
           }
           if (cls <= 2) {
@@ -1001,18 +1060,20 @@
               for (let s = -1; s <= 1; s += 2) {
                 for (let d = 3; d < L - 3; d += 10) {
                   const c0x = ax + ux * d + nx * off * s, c0z = az + uz * d + nz * off * s;
-                  const c1x = c0x + ux * 3.2, c1z = c0z + uz * 3.2, mw = 0.075;
-                  fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x - nx * mw, my, c1z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, 0.68, 0.68, 0.66);
-                  fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, c0x + nx * mw, my, c0z + nz * mw, 0.68, 0.68, 0.66);
+                  const c1x = c0x + ux * 3.2, c1z = c0z + uz * 3.2, mw = 0.068;
+                  const ww = 0.84 + hashf(i * 4.7 + d * 0.53 + li) * 0.16;
+                  fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x - nx * mw, my, c1z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, 0.57 * ww, 0.57 * ww, 0.55 * ww);
+                  fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, c0x + nx * mw, my, c0z + nz * mw, 0.57 * ww, 0.57 * ww, 0.55 * ww);
                 }
               }
             }
             const eo = hw - 0.32;
             for (let s = -1; s <= 1; s += 2) {
               const c0x = ax - ex + nx * eo * s, c0z = az - ez + nz * eo * s, c1x = bx + ex + nx * eo * s, c1z = bz + ez + nz * eo * s;
-              const mw = 0.07;
-              fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x - nx * mw, my, c1z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, 0.6, 0.6, 0.58);
-              fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, c0x + nx * mw, my, c0z + nz * mw, 0.6, 0.6, 0.58);
+              const mw = 0.06;
+              const ew = 0.86 + hashf(i * 2.9 + s) * 0.12;
+              fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x - nx * mw, my, c1z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, 0.52 * ew, 0.52 * ew, 0.50 * ew);
+              fgMark.tri(c0x - nx * mw, my, c0z - nz * mw, c1x + nx * mw, my, c1z + nz * mw, c0x + nx * mw, my, c0z + nz * mw, 0.52 * ew, 0.52 * ew, 0.50 * ew);
             }
             // 车道导向箭头（直行）
             if (cls <= 1 && L > 26) {
@@ -1029,7 +1090,7 @@
                     const P = function (along, across) { return [px + fx * along + nx * across, pz + fz * along + nz * across]; };
                     const a0 = P(0, -0.09), a1 = P(0, 0.09), a2 = P(3.0, 0.09), a3 = P(3.0, -0.09);
                     const h0 = P(3.0, -0.42), h1 = P(3.0, 0.42), h2 = P(5.0, 0);
-                    const AR = 0.7, AG = 0.7, AB = 0.68;
+                    const AR = 0.58, AG = 0.58, AB = 0.56;
                     fgMark.tri(a0[0], my, a0[1], a1[0], my, a1[1], a2[0], my, a2[1], AR, AG, AB);
                     fgMark.tri(a0[0], my, a0[1], a2[0], my, a2[1], a3[0], my, a3[1], AR, AG, AB);
                     fgMark.tri(h0[0], my, h0[1], h1[0], my, h1[1], h2[0], my, h2[1], AR, AG, AB);
@@ -1103,8 +1164,9 @@
               const a1x = bx + nx * bar * 0.5 - dx * depth * 0.5, a1z = bz + nz * bar * 0.5 - dz * depth * 0.5;
               const a2x = bx + nx * bar * 0.5 + dx * depth * 0.5, a2z = bz + nz * bar * 0.5 + dz * depth * 0.5;
               const a3x = bx - nx * bar * 0.5 + dx * depth * 0.5, a3z = bz - nz * bar * 0.5 + dz * depth * 0.5;
-              fgMark.tri(a0x, my, a0z, a2x, my, a2z, a1x, my, a1z, 0.62, 0.62, 0.6);
-              fgMark.tri(a0x, my, a0z, a3x, my, a3z, a2x, my, a2z, 0.62, 0.62, 0.6);
+              const zw = 0.84 + hashf(q * 7.3 + pi * 3.1 + sgn + k * 0.41) * 0.16;
+              fgMark.tri(a0x, my, a0z, a2x, my, a2z, a1x, my, a1z, 0.54 * zw, 0.54 * zw, 0.52 * zw);
+              fgMark.tri(a0x, my, a0z, a3x, my, a3z, a2x, my, a2z, 0.54 * zw, 0.54 * zw, 0.52 * zw);
             }
             // 停止线（斑马线外侧，来车方向）
             {
@@ -1113,8 +1175,8 @@
               const hwSelf = wSelf * 0.5 - 0.35;
               const q0x = sx - nx * hwSelf, q0z = sz - nz * hwSelf, q1x = sx + nx * hwSelf, q1z = sz + nz * hwSelf;
               const q2x = q1x + dx * 0.42, q2z = q1z + dz * 0.42, q3x = q0x + dx * 0.42, q3z = q0z + dz * 0.42;
-              fgMark.tri(q0x, my, q0z, q1x, my, q1z, q2x, my, q2z, 0.66, 0.66, 0.63);
-              fgMark.tri(q0x, my, q0z, q2x, my, q2z, q3x, my, q3z, 0.66, 0.66, 0.63);
+              fgMark.tri(q0x, my, q0z, q1x, my, q1z, q2x, my, q2z, 0.56, 0.56, 0.54);
+              fgMark.tri(q0x, my, q0z, q2x, my, q2z, q3x, my, q3z, 0.56, 0.56, 0.54);
             }
           }
         }
@@ -1193,7 +1255,7 @@
     scene.add(fgCurb.mesh(MAT.curb, true));
     W.roadMesh = fgRoad.mesh(MAT.road, true);
     scene.add(W.roadMesh);
-    scene.add(fgMark.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.03, envMapIntensity: 0.3 }), false));
+    scene.add(fgMark.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.12 }), false));
 
     // ---------------------------------------------------------- 建筑（分块合并，控制 draw call）
     const CH = 1000, GX0 = -10500, GZ0 = -3985, GNX = 16, GNZ = 9;
@@ -1318,6 +1380,32 @@
         for (let k = 0; k < faces.length; k++) { const f = faces[k]; addTriUp(rf, contour[f[0]], contour[f[1]], contour[f[2]], h + 0.02, rpal[0] * rb, rpal[1] * rb, rpal[2] * rb); }
       } else {
         for (let k = 1; k < n - 1; k++) addTriUp(rf, contour[0], contour[k], contour[k + 1], h + 0.02, rpal[0] * rb, rpal[1] * rb, rpal[2] * rb);
+      }
+      // 高层顶部退台 / 电梯机房体块：给天际线增加轮廓层次，避免整片平顶方盒
+      if (h > 28 && stl.key !== 'ind' && n >= 4 && n <= 10 && hashf(bi * 7.7) < 0.72) {
+        const kIn = 0.62 + hashf(bi * 3.9) * 0.18, ch = 2.2 + hashf(bi * 9.1) * 3.6;
+        const cp = [], cc = [];
+        for (let i = 0; i < n; i++) {
+          const px = cx + (pts[i * 2] - cx) * kIn, pz = cz + (pts[i * 2 + 1] - cz) * kIn;
+          cp.push([px, pz]); cc.push(new THREE.Vector2(px, pz));
+        }
+        const cbk = getBucket(ci, key).g;
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n, ax = cp[i][0], az = cp[i][1], bx = cp[j][0], bz = cp[j][1];
+          const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+          if (L < 0.6) continue;
+          const nx = -dz / L, nz = dx / L, uT = Math.max(0.4, Math.round(L / stl.tileW) / 6);
+          const base = cbk.p.length / 3;
+          cbk.p.push(ax, h, az, bx, h, bz, bx, h + ch, bz, ax, h + ch, az);
+          cbk.n.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+          cbk.uv.push(0, 0, uT, 0, uT, ch / (stl.floorH * 4), 0, ch / (stl.floorH * 4));
+          cbk.c.push(cr, cg, cb, cr, cg, cb, cr, cg, cb, cr, cg, cb);
+          cbk.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+        let cf = null; try { cf = THREE.ShapeUtils.triangulateShape(cc, []); } catch (e) { cf = null; }
+        if (cf && cf.length) {
+          for (let k2 = 0; k2 < cf.length; k2++) { const f = cf[k2]; addTriUp(rf, cc[f[0]], cc[f[1]], cc[f[2]], h + ch + 0.02, rpal[0] * rb * 0.92, rpal[1] * rb * 0.92, rpal[2] * rb * 0.92); }
+        }
       }
     }
     for (let bi = 0; bi < C.b.length; bi++) addBuilding(bi, C.b[bi]);
