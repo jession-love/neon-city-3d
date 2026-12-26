@@ -72,7 +72,10 @@
   // ---------- 注册：自发光材质 / 潮湿材质 / 路灯 ----------
   function reg(mat, day, night) {
     if (!mat) return;
-    regs.push({ m: mat, day: day, night: night, base: mat.emissiveIntensity });
+    // 稳定的个体亮度分级：窗光/店招不再整齐划一，夜间呈现疏密明暗层次
+    const hv = Math.abs(Math.sin((regs.length + 1) * 12.9898) * 43758.5453) % 1;
+    const varK = 0.78 + hv * 0.44;
+    regs.push({ m: mat, day: day, night: night, base: mat.emissiveIntensity, varK: varK });
   }
   function regWet(mat, wetRough, wetEnv, wetDark) {
     if (!mat) return;
@@ -201,7 +204,7 @@
     // 建筑窗户 / 店铺 / 幕墙自发光
     for (let i = 0; i < regs.length; i++) {
       const r = regs[i];
-      r.m.emissiveIntensity = r.base * (r.day + (r.night - r.day) * k.night);
+      r.m.emissiveIntensity = r.base * (r.day + (r.night - r.day) * k.night) * (1 + (r.varK - 1) * k.night);
     }
     // 路灯
     if (lampHead) {

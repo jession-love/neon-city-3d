@@ -67,16 +67,17 @@
   function makeTreePrototypes(leafMat) {
     const S3 = NC.Assets3D.S;
     const specs = [
-      { fork: 2.65, crownY: 5.7, rx: 3.5, ry: 2.5, cards: 76, cardS: 2.5, trunkR: 0.22 }, // 0 行道香樟
-      { fork: 2.25, crownY: 6.6, rx: 4.6, ry: 3.2, cards: 92, cardS: 3.1, trunkR: 0.29 }, // 1 大香樟
-      { fork: 2.5, crownY: 5.3, rx: 2.8, ry: 2.4, cards: 62, cardS: 2.2, trunkR: 0.19 },  // 2 银杏（秋色）
+      { fork: 2.65, crownY: 5.7, rx: 3.5, ry: 2.5, cards: 60, cardS: 2.35, trunkR: 0.22 }, // 0 行道香樟
+      { fork: 2.25, crownY: 6.6, rx: 4.6, ry: 3.2, cards: 74, cardS: 2.95, trunkR: 0.29 }, // 1 大香樟
+      { fork: 2.5, crownY: 5.3, rx: 2.8, ry: 2.4, cards: 50, cardS: 2.1, trunkR: 0.19 },  // 2 银杏（秋色）
     ];
     const out = [];
     specs.forEach(function (sp, si) {
       const tb = new GB(), lb = new GB(), rnd = NC.mulberry32(7100 + si * 97);
-      // 主树干（略带自然弯曲的两节）
+      // 主树干（根部略膨大 + 自然弯曲两节 + 底部苔藓色差）
       const midX = (rnd() - 0.5) * 0.22, midZ = (rnd() - 0.5) * 0.22;
-      tb.cyl(0, -0.1, 0, midX, sp.fork * 0.55, midZ, sp.trunkR * 1.25, sp.trunkR * 1.05, 8, [0.56, 0.54, 0.51]);
+      tb.cyl(0, -0.06, 0, 0, 0.34, 0, sp.trunkR * 1.48, sp.trunkR * 1.22, 8, [0.42, 0.43, 0.37], [0.48, 0.46, 0.42]);
+      tb.cyl(0, 0.32, 0, midX, sp.fork * 0.55, midZ, sp.trunkR * 1.22, sp.trunkR * 1.02, 8, [0.50, 0.48, 0.44], [0.57, 0.55, 0.51]);
       tb.cyl(midX, sp.fork * 0.55 - 0.05, midZ, midX * 1.2, sp.fork, midZ * 1.2, sp.trunkR * 1.05, sp.trunkR * 0.86, 8, [0.64, 0.62, 0.59]);
       // 4~5 条主枝向上撑开伞冠
       const nB = 5;
@@ -103,17 +104,22 @@
         const cx = Math.sin(phi) * Math.cos(theta) * sp.rx * rad;
         const cy = Math.cos(phi) * sp.ry * rad + sp.crownY;
         const cz = Math.sin(phi) * Math.sin(theta) * sp.rx * rad;
-        const cs = sp.cardS * (0.85 + rnd() * 0.35);
-        const ao = 0.86 + 0.3 * Math.min(1, Math.max(0, (cy - (sp.crownY - sp.ry)) / (sp.ry * 2)));
+        const cs = sp.cardS * (0.82 + rnd() * 0.4);
+        // 树冠外亮内暗 + 单簇色温/明度扰动，消除「一团绿」的塑料感
+        const hFac = Math.min(1, Math.max(0, (cy - (sp.crownY - sp.ry)) / (sp.ry * 2)));
+        const ao = (0.60 + 0.48 * hFac) * (0.62 + 0.38 * rad) * (0.90 + rnd() * 0.20);
+        const warm = (rnd() - 0.5) * 0.10;
+        const col = [ao * (1 + warm), ao * (1 + warm * 0.35), ao * (1 - warm * 0.5)];
         const n = [cx / sp.rx, 0.85, cz / sp.rx]; const nl = Math.hypot(n[0], n[1], n[2]) || 1;
         // 两片成 ~70° 交叉的倾斜叶卡
         const baseYaw = rnd() * Math.PI * 2;
         for (let q = 0; q < 2; q++) {
-          const yaw = baseYaw + q * 1.22, tilt = 0.25 + rnd() * 0.45;
+          const yaw = baseYaw + q * 1.22, tilt = 0.20 + rnd() * 0.55;
           const dx = Math.cos(yaw), dz = Math.sin(yaw), px = -dz * Math.sin(tilt), pz = dx * Math.sin(tilt), py = Math.cos(tilt);
           const hx = dx * cs * 0.5, hz = dz * cs * 0.5, vx = px * cs * 0.42, vy = py * cs * 0.42, vz = pz * cs * 0.42;
           const P0 = [cx - hx - vx, cy - vy, cz - hz - vz], P1 = [cx + hx - vx, cy - vy, cz + hz - vz], P2 = [cx + hx + vx, cy + vy, cz + hz + vz], P3 = [cx - hx + vx, cy + vy, cz - hz + vz];
-          lb.quad(P0, P1, P2, P3, [n[0] / nl, n[1] / nl, n[2] / nl], [[UV1[0], UV1[1]], [UV1[2], UV1[1]], [UV1[2], UV1[3]], [UV1[0], UV1[3]]], [ao, ao, ao * 0.97]);
+          const k = 0.9 + rnd() * 0.18;
+          lb.quad(P0, P1, P2, P3, [n[0] / nl, n[1] / nl, n[2] / nl], [[UV1[0], UV1[1]], [UV1[2], UV1[1]], [UV1[2], UV1[3]], [UV1[0], UV1[3]]], [col[0] * k, col[1] * k, col[2] * k]);
         }
       }
       out.push({ trunk: tb.toGeo(), leaf: lb.toGeo(), leafMat: leafMat });
@@ -126,9 +132,23 @@
     S.scene = scene; S.W = W;
     const S3 = NC.Assets3D.S;
     const barkMat = new THREE.MeshStandardMaterial({ map: S3.barkTex || null, vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.15 });
-    const leafBase = { map: S3.leafTex || null, alphaTest: 0.36, transparent: false, side: THREE.DoubleSide, roughness: 0.86, metalness: 0.0, vertexColors: true, envMapIntensity: 0.2, emissive: 0x16290f, emissiveIntensity: 0.16 };
-    const leafCamphor = new THREE.MeshStandardMaterial(Object.assign({ color: 0xd4eec6 }, leafBase));
-    const leafGinkgo = new THREE.MeshStandardMaterial(Object.assign({ color: 0xffdf5a }, leafBase, { emissive: 0x4a3a08, emissiveIntensity: 0.35 }));
+    const leafBase = { map: S3.leafTex || null, alphaTest: 0.36, transparent: false, side: THREE.DoubleSide, roughness: 0.82, metalness: 0.0, vertexColors: true, envMapIntensity: 0.2, emissive: 0x16290f, emissiveIntensity: 0.14 };
+    const leafCamphor = new THREE.MeshStandardMaterial(Object.assign({ color: 0xc6e3b6 }, leafBase));
+    const leafGinkgo = new THREE.MeshStandardMaterial(Object.assign({ color: 0xffd955 }, leafBase, { emissive: 0x4a3a08, emissiveIntensity: 0.30 }));
+    // 叶片逆光半透：太阳从背后穿过叶簇时提亮暖绿边缘，白天与黄昏层次更自然
+    const sunView = new THREE.Vector3(0.4, 0.6, 0.7), leafDay = { value: 0.8 };
+    S.leafSunView = sunView; S.leafDay = leafDay;
+    [leafCamphor, leafGinkgo].forEach(function (lm) {
+      lm.onBeforeCompile = function (shader) {
+        shader.uniforms.uSunView = { value: sunView };
+        shader.uniforms.uLeafDay = leafDay;
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec3 uSunView;\nuniform float uLeafDay;')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  float leafBack = pow(clamp(dot(-normalize(normal), normalize(uSunView)), 0.0, 1.0), 1.7);\n  totalEmissiveRadiance += diffuseColor.rgb * vec3(0.32, 0.46, 0.12) * leafBack * 0.55 * uLeafDay;');
+      };
+      lm.customProgramCacheKey = function () { return 'nc-leaf-backlit'; };
+    });
+    if (NC.Env) { NC.Env.reg(leafCamphor, 0.55, 0.06); NC.Env.reg(leafGinkgo, 0.55, 0.10); }
     const protos = makeTreePrototypes(leafCamphor);
     protos[2].leafMat = leafGinkgo;
 
@@ -361,6 +381,156 @@
     }
     buildPropCells(boxes, boxAsset);
     buildPropCells(barriers, barAsset);
+
+    // 4) 街道家具精模（路灯 / 公交站台 / 护栏 / 垃圾桶 / 共享单车），160m 分块实例化
+    buildStreetFurniture(scene, C, roadClr, dummy);
+  }
+
+  function buildStreetFurniture(scene, C, roadClr, dummy) {
+    const M = {
+      metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.58, envMapIntensity: 0.85 }),
+      glass: new THREE.MeshPhysicalMaterial({ color: 0x9fc2d8, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.34, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }),
+      glow: new THREE.MeshStandardMaterial({ color: 0xfff2d0, emissive: 0xffdc9a, emissiveIntensity: 1.0, roughness: 0.2 }),
+    };
+    if (NC.Env) NC.Env.reg(M.glow, 0.04, 1.8);
+    const G = [0.72, 0.74, 0.76], D = [0.22, 0.25, 0.29], WHT = [0.88, 0.89, 0.87];
+
+    // 路灯：锥杆 + 悬臂 + 灯头 + 夜间发光面板（灯臂伸向 +Z，即朝马路）
+    const lampB = new GB(), lampGlow = new GB();
+    lampB.cyl(0, 0, 0, 0, 0.42, 0, 0.14, 0.11, 10, D, D);
+    lampB.cyl(0, 0.40, 0, 0, 6.5, 0, 0.10, 0.055, 10, G, G);
+    lampB.cyl(0, 6.42, 0, 0, 6.68, 1.25, 0.045, 0.038, 8, G, G);
+    lampB.cyl(0, 6.68, 1.25, 0, 6.62, 1.72, 0.038, 0.032, 8, G, G);
+    lampB.box(-0.19, 6.54, 1.42, 0.19, 6.63, 1.98, D);
+    lampGlow.box(-0.15, 6.525, 1.48, 0.15, 6.545, 1.92, [1, 0.92, 0.74]);
+
+    // 公交站台：4 柱 + 挑檐 + 长凳 + 侧灯箱广告牌 + 背板玻璃
+    const stopB = new GB(), stopGlass = new GB();
+    for (const sx of [-1.95, 1.95]) for (const sz of [-0.62, 0.62]) stopB.box(sx - 0.055, 0, sz - 0.055, sx + 0.055, 2.55, sz + 0.055, D);
+    stopB.box(-2.2, 2.52, -0.78, 2.2, 2.64, 0.78, G);
+    stopB.box(-2.2, 2.42, -0.82, 2.2, 2.52, -0.72, D);
+    stopB.box(-1.55, 0.44, -0.45, 1.55, 0.50, -0.18, [0.68, 0.52, 0.36]);
+    for (const sx of [-1.3, 1.3]) stopB.box(sx - 0.04, 0, -0.36, sx + 0.04, 0.44, -0.28, D);
+    stopB.box(1.55, 0.35, -0.62, 2.02, 2.25, -0.52, [0.16, 0.42, 0.72]);
+    stopB.box(1.58, 0.42, -0.51, 1.99, 2.18, -0.49, [0.86, 0.90, 0.94]);
+    stopGlass.quad([-1.92, 0.12, -0.62], [1.92, 0.12, -0.62], [1.92, 2.42, -0.62], [-1.92, 2.42, -0.62], [0, 0, 1], null, [1, 1, 1]);
+
+    // 垃圾桶：桶身 + 顶盖 + 投口 + 底座
+    const binB = new GB();
+    binB.cyl(0, 0, 0, 0, 0.82, 0, 0.22, 0.25, 12, [0.18, 0.34, 0.26], [0.18, 0.34, 0.26]);
+    binB.cyl(0, 0.82, 0, 0, 0.90, 0, 0.27, 0.25, 12, D, D);
+    binB.box(-0.13, 0.60, 0.23, 0.13, 0.76, 0.26, [0.08, 0.10, 0.11]);
+    binB.cyl(0, 0, 0, 0, 0.08, 0, 0.24, 0.22, 10, D, D);
+
+    // 人行道护栏：3m 一段，双横杆 + 立柱 + 反光条
+    const railB = new GB();
+    railB.box(-1.5, 0.88, -0.03, 1.5, 0.95, 0.03, WHT);
+    railB.box(-1.5, 0.48, -0.025, 1.5, 0.53, 0.025, WHT);
+    for (let i = -1; i <= 1; i++) railB.box(i * 1.5 - 0.035, 0, -0.035, i * 1.5 + 0.035, 0.95, 0.035, G);
+    railB.box(-0.06, 0.86, 0.031, 0.06, 0.94, 0.042, [0.92, 0.62, 0.14]);
+
+    // 共享单车：双轮 + 车架 + 车把 + 座垫 + 车筐（颜色由 instanceColor 决定）
+    const bikeB = new GB();
+    for (const z of [-0.52, 0.52]) {
+      bikeB.cyl(-0.035, 0.32, z, 0.035, 0.32, z, 0.30, 0.30, 14, [0.10, 0.11, 0.12], [0.10, 0.11, 0.12]);
+      bikeB.cyl(-0.045, 0.32, z, 0.045, 0.32, z, 0.19, 0.19, 12, [0.72, 0.74, 0.76], [0.72, 0.74, 0.76]);
+    }
+    bikeB.cyl(-0.02, 0.32, -0.52, -0.02, 0.72, 0.02, 0.022, 0.022, 6, [1, 1, 1], [1, 1, 1]);
+    bikeB.cyl(-0.02, 0.72, 0.02, -0.02, 0.38, 0.52, 0.022, 0.022, 6, [1, 1, 1], [1, 1, 1]);
+    bikeB.cyl(-0.02, 0.32, -0.52, -0.02, 0.88, -0.36, 0.022, 0.022, 6, [1, 1, 1], [1, 1, 1]);
+    bikeB.cyl(-0.02, 0.88, -0.36, -0.02, 1.02, -0.30, 0.020, 0.020, 6, [1, 1, 1], [1, 1, 1]);
+    bikeB.cyl(-0.28, 1.02, -0.30, 0.28, 1.02, -0.30, 0.018, 0.018, 6, D, D);
+    bikeB.box(-0.10, 0.84, -0.48, 0.10, 0.88, -0.26, D);
+    bikeB.box(-0.14, 0.74, -0.34, 0.14, 0.94, -0.10, [0.86, 0.88, 0.90]);
+
+    const lists = { lamp: [], lampGlow: [], stop: [], stopGlass: [], bin: [], rail: [], bike: [] };
+    if (C && C.r) {
+      for (let ri = 0; ri < C.r.length; ri++) {
+        const r = C.r[ri], cls = r[0], sw = SW[cls] || 0, hw = ROADW[cls] * 0.5;
+        if (cls > 3 || sw < 2.4 || (r[1] & 1)) continue;
+        for (let k = 2; k < r.length - 2; k += 2) {
+          const ax = r[k], az = r[k + 1], bx = r[k + 2], bz = r[k + 3], L = Math.hypot(bx - ax, bz - az);
+          if (L < 36) continue;
+          const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux;
+          const faceRoad = function (side) { return Math.atan2(-nx * side, -nz * side); };
+          const ok = function (x, z, r0) { return !NC.hitAABB(x, z, r0) && !NC.inWater(x, z) && roadClr(x, z) > 0.35; };
+          // 路灯：沿主次干道外缘交错布置
+          for (let d = 14; d < L - 10; d += 52) {
+            const side = (Math.floor(d / 52) + ri) % 2 ? 1 : -1;
+            const x = ax + ux * d + nx * (hw + 0.72) * side, z = az + uz * d + nz * (hw + 0.72) * side;
+            if (!ok(x, z, 0.6)) continue;
+            const ry = faceRoad(side);
+            lists.lamp.push({ x: x, z: z, ry: ry }); lists.lampGlow.push({ x: x, z: z, ry: ry });
+          }
+          // 垃圾桶
+          if (cls <= 2) for (let d = 30; d < L - 12; d += 46) {
+            if (hash(ri * 2.3 + d, 19) > 0.55) continue;
+            const side = hash(d, ri) < 0.5 ? 1 : -1, off = hw + 1.65;
+            const x = ax + ux * d + nx * off * side, z = az + uz * d + nz * off * side;
+            if (ok(x, z, 0.5)) lists.bin.push({ x: x, z: z, ry: hash(x, z) * 6.28 });
+          }
+          // 人行道金属护栏（主干道）
+          if (cls <= 1 && L > 65) for (let d = 24; d < L - 14; d += 26) {
+            if (hash(ri * 3.1 + d, 41) > 0.55) continue;
+            const side = hash(d, ri * 1.7) < 0.5 ? 1 : -1, off = hw + 0.38;
+            for (let s = 0; s < 3; s++) {
+              const x = ax + ux * (d + s * 3.05) + nx * off * side, z = az + uz * (d + s * 3.05) + nz * off * side;
+              if (ok(x, z, 0.45)) lists.rail.push({ x: x, z: z, ry: Math.atan2(ux, uz) });
+            }
+          }
+          // 公交站台
+          if (cls <= 2 && sw >= 3.6) for (let d = 64; d < L - 32; d += 240) {
+            if (hash(ri * 5.7 + d, 83) > 0.42) continue;
+            const side = hash(d, ri * 2.9) < 0.5 ? 1 : -1, off = hw + 2.35;
+            const x = ax + ux * d + nx * off * side, z = az + uz * d + nz * off * side;
+            if (!ok(x, z, 2.3)) continue;
+            const ry = faceRoad(side);
+            lists.stop.push({ x: x, z: z, ry: ry }); lists.stopGlass.push({ x: x, z: z, ry: ry });
+          }
+          // 共享单车（1~2 辆，沿路排开）
+          if (cls <= 3) for (let d = 42; d < L - 14; d += 108) {
+            if (hash(ri * 1.9 + d, 57) > 0.34) continue;
+            const side = hash(d, ri * 4.1) < 0.5 ? 1 : -1, off = hw + 1.35;
+            const n = hash(d * 0.7, ri) < 0.4 ? 2 : 1;
+            const tint = hash(d, ri) < 0.5 ? [0.10, 0.58, 0.96] : [0.98, 0.74, 0.12];
+            for (let b = 0; b < n; b++) {
+              const x = ax + ux * (d + b * 0.85) + nx * off * side, z = az + uz * (d + b * 0.85) + nz * off * side;
+              if (ok(x, z, 0.5)) lists.bike.push({ x: x, z: z, ry: Math.atan2(ux, uz) + (hash(x, z) - 0.5) * 0.25, col: tint });
+            }
+          }
+        }
+      }
+    }
+    const pairs = [
+      ['lamp', lampB.toGeo(), M.metal, false],
+      ['lampGlow', lampGlow.toGeo(), M.glow, false],
+      ['stop', stopB.toGeo(), M.metal, false],
+      ['stopGlass', stopGlass.toGeo(), M.glass, false],
+      ['bin', binB.toGeo(), M.metal, false],
+      ['rail', railB.toGeo(), M.metal, false],
+      ['bike', bikeB.toGeo(), M.metal, true],
+    ];
+    pairs.forEach(function (p) {
+      const key = p[0], list = lists[key]; if (!list.length) return;
+      const cells = new Map();
+      list.forEach(function (it) {
+        const gx = Math.floor(it.x / 160), gz = Math.floor(it.z / 160), ck = gx + ',' + gz;
+        let c = cells.get(ck); if (!c) { c = { gx: gx, gz: gz, cx: (gx + 0.5) * 160, cz: (gz + 0.5) * 160, items: [], group: new THREE.Group() }; cells.set(ck, c); }
+        c.items.push(it);
+      });
+      cells.forEach(function (c) {
+        const im = new THREE.InstancedMesh(p[1], p[2], c.items.length);
+        c.items.forEach(function (it, i) {
+          dummy.position.set(it.x, 0.04, it.z); dummy.rotation.set(0, it.ry, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          im.setMatrixAt(i, dummy.matrix);
+          if (p[3]) im.setColorAt(i, new THREE.Color(it.col[0], it.col[1], it.col[2]));
+        });
+        im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.frustumCulled = false; im.castShadow = false; im.receiveShadow = key !== 'lampGlow';
+        c.group.add(im); c.group.visible = false; scene.add(c.group);
+        S.propCells.push(c);
+      });
+    });
   }
 
   // ---------------- 湘江货驳船与观光游轮 ----------------
@@ -582,7 +752,8 @@
 
   // ---------------- 对外接口 ----------------
   NC.CityLife = {
-    buildTrees: buildTrees,
+    buildTrees: buildTrees, propCells: S.propCells, treeChunks: S.treeChunks,
+    get leafDay() { return S.leafDay; },
     init: function (scene, W) {
       if (S.propsBuilt) return NC.CityLife;
       S.scene = scene; S.W = W || NC.WORLD; S.propsBuilt = true;
@@ -594,6 +765,10 @@
       if (!S.scene) return;
       if (NC._waterNormal) { NC._waterNormal.offset.x += dt * 0.012; NC._waterNormal.offset.y += dt * 0.007; }
       if (camera) { pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv); }
+      if (S.leafSunView) {
+        S.leafSunView.copy(NC.Env && NC.Env.S ? NC.Env.S.sunDir : new THREE.Vector3(-0.5, 0.34, -0.8)).transformDirection(camera ? camera.matrixWorldInverse : new THREE.Matrix4());
+        if (S.leafDay) S.leafDay.value = Math.max(0, 1 - (NC.Env ? NC.Env.night : 0));
+      }
 
       for (let i = 0; i < S.treeChunks.length; i++) {
         const c = S.treeChunks[i], d = Math.hypot(px - c.cx, pz - c.cz);
