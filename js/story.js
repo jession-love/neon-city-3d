@@ -308,7 +308,7 @@
       sOutside('带着货箱离开粉面馆', { sub: '走到门口按 E 离开' }),
       sGoto('把货箱送到国金中心南门广场（小满在等）', function () { return spot('guojin'); }, 6.5, {
         sub: '国金中心进不去，小满在「长沙国金中心」大屏下的广场 · 路远可路边按 F 上车',
-        arrive: function (p) { npcAt('man', p, 'Female_Adult_13', 'idle-phone', 1.8, 1.4); },
+        arrive: function (p) { npcAt('man', p, 'RPM_Female_02', 'idle-phone', 1.8, 1.4); },
       }),
       sNpc('和小满说话', 'man', [
         d('man', '陈叔让你来的？我是小满。'),
@@ -326,7 +326,7 @@
       sGoto('去「星城网咖」找小满', function () { return doorPos('netcafe'); }, 5.5, { sub: '走到门口按 E 进入' }),
       sInside('走进星城网咖', 'netcafe', {
         mark: function () { return doorPos('netcafe'); },
-        enter: function () { npcInCell('man', 'netcafe', 3.2, 0.4, 'Female_Adult_13', 'idle-foldarms'); },
+        enter: function () { npcInCell('man', 'netcafe', 3.2, 0.4, 'RPM_Female_02', 'idle-foldarms'); },
       }),
       sNpc('听小满说陈叔的事', 'man', [
         d('man', '二十年前，你爸和陈叔在湘江上摆渡。'),
@@ -395,8 +395,8 @@
       sGoto('去太平街的旧码头（九码头会所）', function () { return spot('taiping'); }, 6.5, {
         sub: '九爷就在那里',
         arrive: function (p) {
-          npcAt('jiu', p, 'Business_Male_03', 'idle-foldarms', 2.2, 1.0);
-          npcAt('lei', p, 'Male_Adult_13', 'idle', -2.4, 1.8);
+          npcAt('jiu', p, 'RPM_Male_06', 'idle-foldarms', 2.2, 1.0);
+          npcAt('lei', p, 'RPM_Male_03', 'idle', -2.4, 1.8);
         },
       }),
       sNpc('和九爷对质', 'jiu', [
@@ -449,7 +449,7 @@
     steps: [
       sGoto('开车去橘子洲头（青年毛泽东雕像下）', function () { return spot('juzi'); }, 9, {
         sub: '找到橘子洲大桥，一路开到洲头',
-        arrive: function (p) { npcAt('jiu', p, 'Business_Male_03', 'idle-foldarms', 2.4, 1.2); },
+        arrive: function (p) { npcAt('jiu', p, 'RPM_Male_06', 'idle-foldarms', 2.4, 1.2); },
       }),
       sNpc('听九爷把话说完', 'jiu', [
         d('jiu', '你爸当年，不是我叫人推下去的。'),

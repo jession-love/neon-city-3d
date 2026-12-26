@@ -32,7 +32,7 @@
   ];
   function wantedCfg() { return WANTED_CFG[Math.max(1, Math.min(WANTED_MAX, G.wanted))] || WANTED_CFG[1]; }
   const RADIO_NAMES = ['关闭', 'FM 98.6 星城交通广播', 'FM 101.7 长沙音乐台', 'FM 90.1 湘江之声'];
-  const PLAYER_CFG = { model: 'Male_Adult_12', skin: '#d9a273', shirt: '#0b8f86', sleeve: '#0b8f86', longSleeve: true, tee: '#e8e5dc', pants: '#20283f', shoes: '#e9e9ea', hair: '#1c1310', gun: false };
+  const PLAYER_CFG = { model: 'RPM_Male_02', skin: '#d9a273', shirt: '#0b8f86', sleeve: '#0b8f86', longSleeve: true, tee: '#e8e5dc', pants: '#20283f', shoes: '#e9e9ea', hair: '#1c1310', gun: false };
 
   const G = NC.game = {
     state: 'menu', time: 0, shake: 0, wanted: 0, heat: 0, pedCd: 0, dmgFlash: 0, hitT: 0, hitHead: false, hitKill: false,
@@ -799,9 +799,16 @@
       else if (player.weapon === 'pistol' && I.mouse.left) { ch.play('fire1', { speed: 2.1, fade: 0.04 }); player.shootAnimT = 0.24; }
       return;
     }
-    if (player.aiming) { ch.play(moving ? (long ? 'rifleWalk' : 'pistolWalk') : (long ? 'aim2' : 'aim1'), { speed: moving ? 1.15 : 1, fade: 0.16 }); return; }
-    if (moving) ch.play(sprint ? 'run' : 'walk', { speed: sprint ? 1.05 : 1.08, fade: 0.16 });
-    else ch.play('idle', { fade: 0.22 });
+    // 步频按实际地面速度匹配（保留 4.9 / 8.2 m/s 手感）：4.9 用慢跑、8.2 用冲刺，倍率按片段自然速度换算
+    if (player.aiming) {
+      if (moving) ch.play(long ? 'rifleWalk' : 'pistolWalk', { ground: 3.4, tsMax: 2.1, fade: 0.16 });
+      else ch.play(long ? 'aim2' : 'aim1', { fade: 0.16 });
+      return;
+    }
+    if (moving) {
+      const spd = sprint ? (insideCell ? 6.0 : 8.2) : 4.9;
+      ch.play(sprint ? 'run2' : 'run', { ground: spd, tsMax: sprint ? 2.35 : 2.45, fade: 0.16 });
+    } else ch.play('idle', { fade: 0.22 });
   }
 
   function updatePlayerFoot(dt) {
@@ -2025,10 +2032,10 @@
       ];
     } else {
       const outs = (NC.Chars && NC.Chars.OUTFITS) || [];
-      const male = ['Male_Adult_12', 'Male_Adult_13', 'Male_Adult_08', 'Male_Adult_05', 'Male_Adult_10', 'Male_Adult_18', 'Business_Male_03', 'Medical_Male_01'];
-      const female = ['Female_Adult_01', 'Female_Adult_13', 'Female_Adult_08'];
+      const male = ['RPM_Male_02', 'RPM_Male_01', 'RPM_Male_03', 'RPM_Male_04', 'RPM_Male_05', 'RPM_Male_06', 'Male_Adult_12', 'Male_Adult_13', 'Business_Male_03', 'Medical_Male_01'];
+      const female = ['RPM_Female_01', 'RPM_Female_02', 'Female_Adult_01', 'Female_Adult_13', 'Female_Adult_08'];
       const ids = s.kind === 'barber' ? male : female.concat(['Male_Adult_08', 'Male_Adult_10']);
-      const prices = s.kind === 'barber' ? [0, 90, 80, 90, 100, 120, 150, 160] : [160, 200, 180, 80, 90];
+      const prices = s.kind === 'barber' ? [0, 80, 90, 100, 180, 200, 40, 90, 150, 160] : [200, 220, 160, 200, 180, 80, 90];
       for (let i = 0; i < ids.length; i++) {
         const o = outs.filter(function (x) { return x.id === ids[i]; })[0];
         if (!o) continue;
@@ -3448,7 +3455,7 @@
   function storySpawnNpc(id, o) {
     o = o || {};
     storyRemoveNpc(id);
-    const look = NC.Chars && NC.Chars.ready ? { model: o.model || 'Male_Adult_12' } : null;
+    const look = NC.Chars && NC.Chars.ready ? { model: o.model || NC.Chars.PLAYER_DEFAULT } : null;
     const p = new NC.Ped(scene, null, look);
     p.story = true; p.state = 'story'; p.isCop = false; p.gang = false;
     p.storyClip = o.clip || 'idle'; p.hp = 99999; p.maxHp = 99999;
@@ -3755,7 +3762,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

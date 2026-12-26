@@ -22,7 +22,19 @@
   function parseGLB(buf) { return new Promise(function (res, rej) { loader.parse(buf, '', res, rej); }); }
 
   // ---------------- 角色名册 ----------------
+  // skel:'rpm' = Ready Player Me 高清角色（Mixamo 命名骨架，1024 贴图 + 法线/粗糙度），其余为 Rocketbox（Bip01 骨架）
+  const RPM_M = 'RPM_Male_02', RPM_F = 'RPM_Female_01';
+  const RPM_MALES = ['RPM_Male_01', 'RPM_Male_02', 'RPM_Male_03', 'RPM_Male_04', 'RPM_Male_05', 'RPM_Male_06'];
+  const RPM_FEMALES = ['RPM_Female_01', 'RPM_Female_02'];
   const MODELS = {
+    'RPM_Male_01': { name: '蓝色球衣', h: 1.82, skel: 'rpm' },
+    'RPM_Male_02': { name: '灰卫衣', h: 1.80, skel: 'rpm' },
+    'RPM_Male_03': { name: '黑毛衣', h: 1.80, skel: 'rpm' },
+    'RPM_Male_04': { name: '白衬衫', h: 1.80, skel: 'rpm' },
+    'RPM_Male_05': { name: '粉西装', h: 1.80, skel: 'rpm' },
+    'RPM_Male_06': { name: '黑西装', h: 1.80, skel: 'rpm' },
+    'RPM_Female_01': { name: '运动套装', h: 1.68, skel: 'rpm' },
+    'RPM_Female_02': { name: '白色大衣', h: 1.70, skel: 'rpm' },
     'Male_Adult_13': { name: '黑皮夹克', h: 1.82 },
     'Male_Adult_08': { name: '蓝衬衫', h: 1.80 },
     'Male_Adult_05': { name: '米色夹克', h: 1.81 },
@@ -55,9 +67,17 @@
   const CIV_MALE = ['Male_Adult_04', 'Male_Adult_06', 'Male_Adult_07', 'Male_Adult_12', 'Male_Adult_17', 'Delivery_Male_01', 'Business_Male_01',
     'Male_Adult_08', 'Male_Adult_10', 'Male_Adult_18', 'Male_Adult_05', 'Business_Male_03'];
   const CIV_FEMALE = ['Female_Adult_02', 'Female_Adult_04', 'Female_Adult_09', 'Female_Adult_01', 'Female_Adult_13', 'Female_Adult_08'];
-  const PLAYER_DEFAULT = 'Male_Adult_12';
+  const PLAYER_DEFAULT = RPM_M;
   // 服装店 / 理发店可更换的造型
   const OUTFITS = [
+    { id: 'RPM_Male_02', name: '灰卫衣 · 星城主角', desc: '高清角色 · 街头夜色里的常客' },
+    { id: 'RPM_Male_01', name: '蓝色球衣 · 运动风', desc: '高清角色 · 球场上的常客' },
+    { id: 'RPM_Male_03', name: '黑毛衣 · 白领', desc: '高清角色 · 写字楼通勤风' },
+    { id: 'RPM_Male_04', name: '白衬衫 · 斯文男', desc: '高清角色 · 简约干净' },
+    { id: 'RPM_Male_05', name: '粉西装 · 夜场', desc: '高清角色 · 解放西最靓的仔' },
+    { id: 'RPM_Male_06', name: '黑西装 · 商务精英', desc: '高清角色 · 解放西路夜场常客' },
+    { id: 'RPM_Female_01', name: '运动套装 · 她', desc: '高清角色 · 清爽活力' },
+    { id: 'RPM_Female_02', name: '白色大衣 · 她', desc: '高清角色 · 都市夜归人' },
     { id: 'Male_Adult_12', name: '深蓝夹克 · 街头主角', desc: '夹克配牛仔裤，星城夜色里的常客' },
     { id: 'Male_Adult_13', name: '印花 T 恤 · 潮人', desc: '黑白印花短袖配牛仔裤' },
     { id: 'Male_Adult_08', name: '蓝衬衫 · 白领', desc: '写字楼通勤风' },
@@ -82,7 +102,7 @@
     walkLarge: 'walk-large', walkCarry: 'walk-carry', walkCautious: 'walk-cautious', walkInjured: 'walk-injured',
     walkBack: 'walk-backwards', walkStealth: 'walk-stealth', drunkWalk: 'drunk-walk', textingWalk: 'texting-walk',
     // 奔跑
-    run: 'jog', run2: 'sprint', runF: 'run-female', runRifle: 'jog', runStealth: 'run-stealth',
+    run: 'jog', run2: 'sprint', runF: 'run-female', runRifle: 'rifle-run', runStealth: 'run-stealth',
     // 武器
     aim1: 'pistol-idle-aim', shoot1: 'pistol-shoot', fire1: 'pistol-shoot', reload1: 'pistol-reload',
     aim2: 'rifle-idle', shoot2: 'rifle-fire', fire2: 'rifle-fire', reload2: 'rifle-reload', fireLong: 'rifle-fire',
@@ -101,14 +121,23 @@
     fishing: 'fishing-cast', golf: 'golf-idle', pickup: 'pick-up', openDoor: 'open-door', knock: 'knock',
   };
 
+  // 移动动作的「自然地面速度」（m/s，离线按步幅 / 周期实测）：角色实际位移速度与片段自然速度一致时脚不打滑
+  const NAT = {
+    'walk': 0.70, 'walk-relaxed': 0.80, 'walk-female': 0.77, 'walk-formal': 0.70, 'walk-happy': 1.08,
+    'walk-large': 0.67, 'walk-carry': 0.58, 'walk-cautious': 0.38, 'walk-backwards': 0.92,
+    'walk-injured': 0.53, 'walk-stealth': 0.62, 'drunk-walk': 0.61, 'texting-walk': 0.71,
+    'jog': 1.79, 'sprint': 2.47, 'run-female': 2.38, 'run-stealth': 3.99, 'rifle-run': 2.07,
+    'pistol-walk': 1.04, 'rifle-walk': 1.00,
+  };
+
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
   const Q_GUN_LEVEL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const _wHandQ = new THREE.Quaternion(), _wRootQ = new THREE.Quaternion(), _wMountQ = new THREE.Quaternion();
 
-  // 随机路人造型
-  function randomLook() { return { model: pick(CIV) }; }
-  function randomMaleLook() { return { model: pick(CIV_MALE) }; }
-  function randomFemaleLook() { return { model: pick(CIV_FEMALE) }; }
+  // 随机路人造型（约四分之一概率用高清 RPM 角色）
+  function randomLook() { return { model: Math.random() < 0.24 ? pick(Math.random() < 0.62 ? RPM_MALES : RPM_FEMALES) : pick(CIV) }; }
+  function randomMaleLook() { return { model: Math.random() < 0.24 ? pick(RPM_MALES) : pick(CIV_MALE) }; }
+  function randomFemaleLook() { return { model: Math.random() < 0.2 ? pick(RPM_FEMALES) : pick(CIV_FEMALE) }; }
   function randomCopLook() { return { model: pick(POLICE) }; }
   function swatLook() { return { model: pick(SWAT) }; }
   // 旧 cfg（skin/shirt/pants/…/model）→ 新 look
@@ -126,7 +155,8 @@
   }
 
   // 烘焙动作 → THREE.AnimationClip（量化四元数 + 骨盆位移）
-  function buildClips(A) {
+  function buildClips(A, out) {
+    out = out || Chars.clips;
     const bones = A.bones, nb = bones.length, fps = A.fps || 30, QS = 32767, PS = 2000;
     for (const name in A.clips) {
       const c = A.clips[name], f = c.f;
@@ -154,18 +184,28 @@
         pv[i * 3 + 2] = rp[2] + p[i * 3 + 2] / PS;
       }
       tracks.push(new THREE.VectorKeyframeTrack(pel + '.position', times, pv));
-      Chars.clips.set(name, new THREE.AnimationClip(name, c.d, tracks));
+      out.set(name, new THREE.AnimationClip(name, c.d, tracks));
     }
   }
 
+  // 骨架类型 → 关键骨骼名（Bip01 / RPM-Mixamo）
+  const BONES = {
+    bip: { head: 'Bip01_Head', foot: 'Bip01_L_Foot', handR: 'Bip01_R_Hand', handL: 'Bip01_L_Hand', headTop: '' },
+    rpm: { head: 'Head', foot: 'LeftFoot', handR: 'RightHand', handL: 'LeftHand', headTop: 'HeadTop_End' },
+  };
+  function skelOf(id) { const m = MODELS[id]; return m && m.skel === 'rpm' ? 'rpm' : 'bip'; }
+
   const Chars = NC.Chars = {
-    ready: false, clips: new Map(), _glb: {}, _tpl: new Map(), _tplKeys: [], missing: [],
-    MODELS: MODELS, POLICE: POLICE, SWAT: SWAT, CIV: CIV, OUTFITS: OUTFITS, PLAYER_DEFAULT: PLAYER_DEFAULT,
+    ready: false, clips: new Map(), clipsRpm: new Map(), _glb: {}, _tpl: new Map(), _tplKeys: [], missing: [],
+    MODELS: MODELS, POLICE: POLICE, SWAT: SWAT, CIV: CIV, OUTFITS: OUTFITS, PLAYER_DEFAULT: PLAYER_DEFAULT, RPM_MALES: RPM_MALES, RPM_FEMALES: RPM_FEMALES,
     init: function (onProgress) {
       const D = window.NC_RB || { chars: {}, anims: null };
-      if (D.anims) buildClips(D.anims);
+      if (D.anims) buildClips(D.anims, Chars.clips);
+      const R = window.NC_RPM || { chars: {}, anims: null };
+      if (R.anims) buildClips(R.anims, Chars.clipsRpm);
       const jobs = [];
       for (const k in D.chars || {}) jobs.push([k, D.chars[k]]);
+      for (const k in R.chars || {}) jobs.push([k, R.chars[k]]);
       let done = 0;
       return Promise.all(jobs.map(function (job) {
         return parseGLB(b64buf(job[1])).then(function (g) {
@@ -185,21 +225,34 @@
       if (tpl) return tpl;
       const g = Chars._glb[id];
       if (!g) { Chars.missing.push(id); return null; }
+      const sk = skelOf(id), BN = BONES[sk], clips = sk === 'rpm' ? Chars.clipsRpm : Chars.clips;
       const root = THREE.SkeletonUtils.clone(g.scene);
       root.traverse(function (o) { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; } });
       root.updateMatrixWorld(true);
-      // 身高按骨架 rest 推算（头骨 y + 头高，脚踝高约 0.102）
-      const hb = root.getObjectByName('Bip01_Head'), fb = root.getObjectByName('Bip01_L_Foot');
-      const hy = hb ? hb.getWorldPosition(new THREE.Vector3()).y : 1.587;
-      const fy = fb ? fb.getWorldPosition(new THREE.Vector3()).y : 0.102;
-      const baseH = Math.max(0.5, (hy + 0.13) - (fy - 0.102));
-      const minY = 0;
+      // 身高：Bip01 由头骨 + 头高推算；RPM 直接取头顶骨（HeadTop_End）高度（脚底在 y=0）
+      let baseH, yShift = 0;
+      if (sk === 'rpm') {
+        const ht = root.getObjectByName(BN.headTop), hp = root.getObjectByName('Hips');
+        const htY = ht ? ht.getWorldPosition(new THREE.Vector3()).y : 1.78;
+        const hpY = hp ? hp.getWorldPosition(new THREE.Vector3()).y : 1.02;
+        const A = window.NC_RPM && window.NC_RPM.anims && window.NC_RPM.anims.rest && window.NC_RPM.anims.rest.Hips;
+        const animHipsY = A && A.p ? A.p[1] : hpY;
+        // 动作数据的骨盆基线来自参考角色（RPM_Male_01），其他 RPM 角色按自身髋高整体平移，保证脚踩在地面
+        yShift = hpY - animHipsY;
+        baseH = htY + yShift;
+      } else {
+        const hb = root.getObjectByName(BN.head), fb = root.getObjectByName(BN.foot);
+        const hy = hb ? hb.getWorldPosition(new THREE.Vector3()).y : 1.587;
+        const fy = fb ? fb.getWorldPosition(new THREE.Vector3()).y : 0.102;
+        baseH = Math.max(0.5, (hy + 0.13) - (fy - 0.102));
+      }
+      const minY = -yShift;
       // 持枪挂点朝向：在瞄准姿势下让枪口(-Y)指向角色正前方(+Z)、枪身(+Z)朝上(+Y)
       let mountQ = null, mountQR = null;
-      const hand = root.getObjectByName('Bip01_R_Hand');
+      const hand = root.getObjectByName(BN.handR);
       const qDesired = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
       function calcMount(clipName, tSec) {
-        const clip = Chars.clips.get(clipName);
+        const clip = clips.get(clipName);
         if (!hand || !clip) return null;
         const mixer = new THREE.AnimationMixer(root);
         const act = mixer.clipAction(clip); act.play(); mixer.update(tSec);
@@ -215,7 +268,7 @@
         mountQ = calcMount('pistol-idle-aim', 0.45);
         mountQR = calcMount('rifle-idle', 0.6);
       }
-      tpl = { root: root, baseH: baseH, minY: minY, mountQ: mountQ, mountQR: mountQR || mountQ };
+      tpl = { root: root, baseH: baseH, minY: minY, mountQ: mountQ, mountQR: mountQR || mountQ, skel: sk, clips: clips, handR: BN.handR, handL: BN.handL };
       Chars._tpl.set(id, tpl);
       Chars._tplKeys.push(id);
       if (Chars._tplKeys.length > 24) { const k = Chars._tplKeys.shift(); Chars._tpl.delete(k); }
@@ -255,21 +308,32 @@
       let current = null, currentName = '', flashT = 0, flashCol = 0;
       const ctl = {
         holder: holder, root: root, bones: bones, mixer: mixer, mats: mats, meshes: meshes,
-        height: targetH, model: look.model, scale: sc, mountQ: tpl.mountQ, mountQR: tpl.mountQR || tpl.mountQ,
+        height: targetH, model: look.model, scale: sc, skel: tpl.skel, handR: tpl.handR, handL: tpl.handL, _clips: tpl.clips,
+        mountQ: tpl.mountQ, mountQR: tpl.mountQR || tpl.mountQ,
         gun: null, gunKind: null, gunMount: null,
         play: function (name, o) {
           o = o || {};
           const clipName = CLIPS[name] || name;
-          const clip = Chars.clips.get(clipName);
+          const clip = this._clips.get(clipName);
           if (!clip) return false;
-          if (currentName === name && current && !o.restart) { current.timeScale = o.speed === undefined ? 1 : o.speed; return true; }
+          // 步频自动匹配：传 ground（实际地面速度 m/s）时按片段自然速度换算播放倍率，消除脚底打滑
+          let ts = o.speed === undefined ? 1 : o.speed;
+          if (o.ground !== undefined) {
+            const nat = NAT[clipName];
+            if (nat) {
+              ts = o.ground / nat;
+              const lo = o.tsMin === undefined ? 0.62 : o.tsMin, hi = o.tsMax === undefined ? 2.35 : o.tsMax;
+              ts = Math.max(lo, Math.min(hi, ts));
+            }
+          }
+          if (currentName === name && current && !o.restart) { current.timeScale = ts; return true; }
           let a = actions[name];
           if (!a) { a = mixer.clipAction(clip); actions[name] = a; }
           a.reset(); a.enabled = true; a.paused = false;
           a.setLoop(o.once ? THREE.LoopOnce : THREE.LoopRepeat, o.once ? 1 : Infinity);
           a.clampWhenFinished = !!o.once;
           a._holdAt = o.hold || 0;   // 定格时间（秒，动作自身时间轴）：到达后暂停在该姿势
-          a.timeScale = o.speed === undefined ? 1 : o.speed;
+          a.timeScale = ts;
           a.setEffectiveWeight(1);
           a.play();
           const prev = current;
@@ -282,12 +346,12 @@
         },
         stop: function () { if (current) { current.stop(); current = null; currentName = ''; } },
         playing: function () { return currentName; },
-        duration: function (name) { const c = Chars.clips.get(CLIPS[name] || name); return c ? c.duration : 0; },
+        duration: function (name) { const c = this._clips.get(CLIPS[name] || name); return c ? c.duration : 0; },
         update: function (dt) {
           mixer.update(dt);
           // 武器挂点动态对准：无论播到哪一帧或正在 crossfade，都保证枪管(-Y)沿角色正前方(+Z)、枪身(+Z)朝上(+Y)
           if (this.gun && this.gunMount) {
-            const hb = bones.get('Bip01_R_Hand');
+            const hb = bones.get(this.handR);
             if (hb) {
               hb.updateWorldMatrix(true, false);
               hb.getWorldQuaternion(_wHandQ);
@@ -311,7 +375,7 @@
         setWeapon: function (kind) {
           if (this.gunMount) { if (this.gunMount.parent) this.gunMount.parent.remove(this.gunMount); this.gunMount = null; this.gun = null; this.gunKind = null; }
           if (!kind) return null;
-          const hand = bones.get('Bip01_R_Hand') || bones.get('Bip01_L_Hand');
+          const hand = bones.get(this.handR) || bones.get(this.handL);
           if (!hand) return null;
           const mount = new THREE.Group();
           const isLong = kind === 'smg' || kind === 'shotgun' || kind === 'rpg';
@@ -337,7 +401,7 @@
             out.set(0, this.gun.userData.muzzleY + 0.02, this.gun.userData.muzzleZ !== undefined ? this.gun.userData.muzzleZ : 0.02);
             this.gun.localToWorld(out);
           } else {
-            const hand = bones.get('Bip01_R_Hand') || bones.get('Bip01_L_Hand');
+            const hand = bones.get(this.handR) || bones.get(this.handL);
             if (hand) { hand.getWorldPosition(out); out.y += 0.05; }
           }
           return out;
