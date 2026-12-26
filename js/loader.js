@@ -140,6 +140,44 @@
     return b64ToBuf(v);
   }
 
+  function assemble() {
+    // 组装为原 window.NC_* 结构：GLB 值为 ArrayBuffer，贴图/HDRI 值为 blob URL；未下载的条目跳过
+    function buildObj(node, keys, varName) {
+      if (!node || typeof node !== 'object') return null;
+      if (node.off !== undefined) {
+        const isUri = node.kind === 'datauri' || varName === 'NC_HDRI_ENV' || varName === 'NC_CC0' || varName === 'NC_TREE_TEX';
+        return isUri ? getUri(varName, keys.join('/')) : getBuf(varName, keys.join('/'));
+      }
+      const out = {};
+      for (const k in node) {
+        const v = buildObj(node[k], keys.concat(k), varName);
+        if (v !== undefined && v !== null) out[k] = v;
+      }
+      return out;
+    }
+    for (const varName in byVar) {
+      const root = buildObj(byVar[varName], [], varName) || {};
+      if (L.meta && L.meta[varName + '/anims']) root.anims = L.meta[varName + '/anims'];
+      // 保留已有 anims（避免组装覆盖）
+      if (!root.anims && window[varName] && window[varName].anims) root.anims = window[varName].anims;
+      window[varName] = root;
+    }
+  }
+  function fetchPkgs(tier, onProgress) {
+    const pkgs = L.manifest.pkgs || {};
+    const names = Object.keys(pkgs).filter(function (p) { return (pkgs[p].tier || 0) === tier && !L.buffers[p]; });
+    L.totalBytes = 0;
+    for (const n of names) L.totalBytes += pkgs[n].bytes;
+    L.loadedBytes = 0;
+    L._pkgLoaded = {};
+    if (onProgress) L.onProgress = onProgress;
+    return Promise.all(names.map(function (pkg) {
+      return fetchRetry(pkgs[pkg].file, 'bin', 3).then(function (buf) {
+        L.buffers[pkg] = buf;
+        L.emit(1);
+      });
+    }));
+  }
   function loadAll(onProgress) {
     if (L.ready) return Promise.resolve(L);
     L.onProgress = onProgress || null;
@@ -153,39 +191,27 @@
           if (!byVar[it.var]) byVar[it.var] = {};
           setPath(byVar[it.var], it.path, it);
         }
-        L.totalBytes = 0;
-        for (const p in r[0].pkgs) L.totalBytes += r[0].pkgs[p].bytes;
-        L.loadedBytes = 0;
-        const names = Object.keys(r[0].pkgs);
-        return Promise.all(names.map(function (pkg) {
-          return fetchRetry(r[0].pkgs[pkg].file, 'bin', 3).then(function (buf) {
-            L.buffers[pkg] = buf;
-            L.emit(L.loadedBytes / L.totalBytes);
-          });
-        }));
+        return fetchPkgs(0, onProgress);
       })
       .then(function () {
-        // 组装为原 window.NC_* 结构：GLB 值为 ArrayBuffer，贴图/HDRI 值为 blob URL
-        function buildObj(node, keys, varName) {
-          if (!node || typeof node !== 'object') return null;
-          if (node.off !== undefined) {
-            const isUri = node.kind === 'datauri' || varName === 'NC_HDRI_ENV' || varName === 'NC_CC0' || varName === 'NC_TREE_TEX';
-            return isUri ? getUri(varName, keys.join('/')) : getBuf(varName, keys.join('/'));
-          }
-          const out = {};
-          for (const k in node) out[k] = buildObj(node[k], keys.concat(k), varName);
-          return out;
-        }
-        for (const varName in byVar) {
-          const root = buildObj(byVar[varName], [], varName) || {};
-          if (L.meta && L.meta[varName + '/anims']) root.anims = L.meta[varName + '/anims'];
-          window[varName] = root;
-        }
+        assemble();
         L.ready = true;
         if (L.onProgress) L.onProgress(1);
         return L;
       });
   }
+  // 第二阶段：进游戏后后台拉取其余角色与 HDRI，就绪后回调 onRest
+  L.loadRest = function (onProgress) {
+    if (L.legacy || !L.manifest) { if (L.onRest) L.onRest(); return Promise.resolve(L); }
+    if (L._restPromise) return L._restPromise;
+    L._restPromise = fetchPkgs(1, onProgress).then(function () {
+      assemble();
+      L.restDone = true;
+      if (L.onRest) L.onRest();
+      return L;
+    }).catch(function (e) { console.warn('rest packages failed', e); return L; });
+    return L._restPromise;
+  };
 
   function findItem(varName, key) {
     if (L.legacy) return null;

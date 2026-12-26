@@ -3905,6 +3905,8 @@
     window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, busted, spawnRoadblock, syncUmbrellas, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
+    // 第二阶段资源（其余人物模型）进游戏后后台下载，下载后由 Chars.preload 自动预取
+    if (NC.Loader && NC.Loader.loadRest) NC.Loader.loadRest();
     requestAnimationFrame(frame);
   }
   let dlP = 0, cp = 0, pp = 0;
@@ -3920,5 +3922,5 @@
     if (NC.Props) jobs.push(NC.Props.init(function (v) { pp = v; refreshStep(); }).catch(function (e) { console.warn('props init failed', e); pp = 1; }));
     if (NC.Assets3D) jobs.push(NC.Assets3D.load().catch(function (e) { console.warn('assets3d init failed', e); }));
     return Promise.all(jobs);
-  }).then(function () { _lt.parse = Math.round(performance.now() - _lt.t0); boot(); _lt.boot = Math.round(performance.now() - _lt.t0); });
+  }).then(function () { loadStep(1); _lt.parse = Math.round(performance.now() - _lt.t0); boot(); _lt.boot = Math.round(performance.now() - _lt.t0); });
 })(window.NC);
