@@ -40,6 +40,7 @@
     mission: { stage: 0, x: 130, z: 5, tx: 0, tz: 0, timer: 0, maxTimer: 55, cool: 0.5, type: 'deliver', hintT: 0 },
     wastedT: 0, policeTimer: 0, pedSpawnT: 0, copNear: false,
     heli: null, panelOpen: false, wheelOpen: false, phoneOpen: false, dialogOpen: false, radio: 0, sens: 1, armyTimer: 0,
+    camMode: 0, aimSens: 0.75,
     focusX() { return player.car ? player.car.x : player.x; },
     focusZ() { return player.car ? player.car.z : player.z; },
   };
@@ -48,6 +49,8 @@
     speed: 0, phase: 0, mesh: null, fireT: 0, hitCd: 0, regenT: 0, aiming: false, jump: false,
     weapon: 'pistol', owned: { smg: false, shotgun: false, rpg: false, grenade: false }, ammo: { pistol: 48, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }, mag: { pistol: 12, smg: 0, shotgun: 0, rpg: 0, grenade: 0 }, punchT: 0,
     ch: null, reloadT: 0, reloadMax: 0, bloom: 0, shootAnimT: 0, jumpAnimT: 0, gunKick: 0,
+    sprinting: false, accelT: 1, landT: 0, slideT: 0, slideCd: 0, slideDx: 0, slideDz: 0,
+    vaultT: 0, vaultT0: 0.42, vaultX0: 0, vaultZ0: 0, vaultX1: 0, vaultZ1: 0, inCover: false,
     cfg: Object.assign({}, PLAYER_CFG),
   };
   const cam = NC.cam = { yaw: Math.PI / 2 - 0.3, pitch: 0.22, x: 0, y: 3, z: 0, dist: 0, manualT: 0, kickP: 0, kickY: 0 };
@@ -224,6 +227,7 @@
     NC.buildWorld(scene);
     if (NC.Env) NC.Env.attach({ renderer: renderer, scene: scene, camera: camera, sun: sun, hemi: hemi, sky: sky });
     NC.particles = new NC.Particles(scene, 760);
+    if (NC.Skid) NC.Skid.init(scene);
     if (NC.Props && NC.Props.ready) { try { NC.Props.place(scene, W()); } catch (e) { console.warn('props place failed', e); } }
     // 可进入建筑：街边入口门面 + 室内场景
     if (NC.Interiors) { try { NC.Interiors.init(scene, W()); } catch (e) { console.warn('interiors init failed', e); } }
@@ -405,6 +409,7 @@
     if ($('photoBar')) $('photoBar').classList.add('hidden');
     if ($('hud')) $('hud').classList.remove('hidden');
     G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false; G.lmBoardOpen = false; G.foodBuff = 0; G.homieMode = 'follow'; G.peakWanted = 0; G.bribed = false; player.rollT = 0; player.rollCd = 0;
+    player.slideT = 0; player.slideCd = 0; player.vaultT = 0; player.landT = 0; player.inCover = false; player.sprinting = false; player.accelT = 1; G.camMode = 0;
     homieStopT = 0; homieRefreshCd = 0;
     navCache = null;
     if ($('shop')) $('shop').classList.add('hidden');
@@ -427,7 +432,7 @@
     player.x = sp.x; player.z = sp.z; player.y = NC.groundH(sp.x, sp.z); player.angle = sp.angle;
     player.fireT = 0; player.hitCd = 0; player.regenT = 0; player.jump = false; player.aiming = false;
     player.mesh.visible = true; player.mesh.position.set(player.x, player.y, player.z); player.mesh.rotation.set(0, player.angle, 0);
-    if (player.ch) { player.ch.play('idle', { fade: 0 }); player.ch.setWeapon('pistol'); } else NC.poseHuman(player.mesh, 0, 0, {});
+    if (player.ch) { player.ch.play('idle', { fade: 0 }); player.ch.setWeapon('pistol'); player.ch.setGrip('pistol'); player.ch.setLean(0); } else NC.poseHuman(player.mesh, 0, 0, {});
 
     G.wanted = 0; G.heat = 0; G.policeTimer = 0; G.armyTimer = 0; G.pedCd = 0; G.shake = 0; G.wastedT = 0; G.dmgFlash = 0; G.pedSpawnT = 0;
     G.mission.stage = 0; G.mission.timer = 0; G.mission.cool = 0.5;
@@ -789,26 +794,54 @@
     const long = player.weapon === 'smg' || player.weapon === 'shotgun' || player.weapon === 'rpg';
     if (player.reloadT > 0) {
       const sp = (long ? 1.58 : 1.17) / Math.max(0.3, player.reloadMax);
+      ch.setLean(0);
       ch.play(long ? 'reload2' : 'reload1', { once: true, fade: 0.08, speed: sp });
       return;
     }
-    if (player.jumpAnimT > 0) return;
+    if (player.jumpAnimT > 0) { ch.setLean(moving ? 0.1 : 0.03); return; }
     if (player.punchT > 0) return;
     if (player.shootAnimT > 0) {
       if (long && I.mouse.left) { ch.play(long ? 'fireLong' : 'fire1', { speed: 2.1, fade: 0.04 }); player.shootAnimT = 0.24; }
       else if (player.weapon === 'pistol' && I.mouse.left) { ch.play('fire1', { speed: 2.1, fade: 0.04 }); player.shootAnimT = 0.24; }
       return;
     }
+    // 躯干前倾：冲刺大幅前倾、慢跑轻微前倾、瞄准/站立回正
+    ch.setLean(player.aiming ? 0.035 : moving ? (sprint ? 0.15 : 0.055) : 0);
     // 步频按实际地面速度匹配（保留 4.9 / 8.2 m/s 手感）：4.9 用慢跑、8.2 用冲刺，倍率按片段自然速度换算
     if (player.aiming) {
-      if (moving) ch.play(long ? 'rifleWalk' : 'pistolWalk', { ground: 3.4, tsMax: 2.1, fade: 0.16 });
-      else ch.play(long ? 'aim2' : 'aim1', { fade: 0.16 });
+      if (moving) ch.play(long ? 'rifleWalk' : 'pistolWalk', { ground: 3.4, tsMax: 2.1, fade: 0.15 });
+      else ch.play(long ? 'aim2' : 'aim1', { fade: 0.15 });
       return;
     }
     if (moving) {
       const spd = sprint ? (insideCell ? 6.0 : 8.2) : 4.9;
-      ch.play(sprint ? 'run2' : 'run', { ground: spd, tsMax: sprint ? 2.35 : 2.45, fade: 0.16 });
-    } else ch.play('idle', { fade: 0.22 });
+      // 起步混合：0.18s 内步频从 0.72× 平滑加速到正常，避免原地“弹射起步”
+      const ramp = 0.72 + 0.28 * (player.accelT === undefined ? 1 : player.accelT);
+      ch.play(sprint ? 'run2' : 'run', { ground: spd * ramp, tsMax: sprint ? 2.35 : 2.45, fade: 0.15 });
+    } else ch.play('idle', { fade: 0.2 });
+  }
+
+  // 翻越矮障碍：沿移动方向探测高度 0.55~1.35m 的矮墙 / 护栏 / 花坛，找到可越过的落点
+  function findVault(x, z, dx, dz) {
+    const A = NC.queryAABBs ? NC.queryAABBs(x - 3, z - 3, x + 3, z + 3) : [];
+    for (let i = 0; i < A.length; i++) {
+      const b = A[i];
+      if (b.poly || !(b.h >= 0.5 && b.h <= 1.4)) continue;
+      let tIn = -1, tOut = -1;
+      for (let t = 0.45; t <= 4.2; t += 0.15) {
+        const px = x + dx * t, pz = z + dz * t;
+        const inside = px > b.x0 - 0.38 && px < b.x1 + 0.38 && pz > b.z0 - 0.38 && pz < b.z1 + 0.38;
+        if (inside) { if (tIn < 0) tIn = t; tOut = t; }
+        else if (tIn > 0) break;
+      }
+      if (tIn < 0 || tOut < 0) continue;
+      const span = tOut - tIn;
+      if (span > 2.8) continue;
+      const lx = x + dx * (tOut + 0.6), lz = z + dz * (tOut + 0.6);
+      if (NC.hitAABB(lx, lz, 0.45) || NC.inWater(lx, lz)) continue;
+      return { x: lx, z: lz };
+    }
+    return null;
   }
 
   function updatePlayerFoot(dt) {
@@ -826,6 +859,40 @@
     if (I.keys.KeyD || I.keys.ArrowRight) { mx += r.x; mz += r.z; }
     if (I.keys.KeyA || I.keys.ArrowLeft) { mx -= r.x; mz -= r.z; }
     if ((player.rollCd || 0) > 0) player.rollCd = Math.max(0, player.rollCd - dt);
+    if ((player.slideCd || 0) > 0) player.slideCd = Math.max(0, player.slideCd - dt);
+    if ((player.landT || 0) > 0) player.landT = Math.max(0, player.landT - dt);
+    // 滑铲（冲刺中按 C）：低姿态高速滑行 0.6s，速度由 12.7 递减到 3.2 m/s
+    if ((player.slideT || 0) > 0) {
+      player.slideT = Math.max(0, player.slideT - dt);
+      const k = player.slideT / 0.62, sp = 3.2 + 9.5 * k * k;
+      const nx = player.x + (player.slideDx || 0) * sp * dt, nz = player.z + (player.slideDz || 1) * sp * dt;
+      if (insideCell ? !NC.Interiors.hit(insideCell, nx, player.z, 0.34) : (!NC.hitAABB(nx, player.z, 0.45) && !NC.inWater(nx, player.z))) player.x = nx;
+      if (insideCell ? !NC.Interiors.hit(insideCell, player.x, nz, 0.34) : (!NC.hitAABB(player.x, nz, 0.45) && !NC.inWater(player.x, nz))) player.z = nz;
+      player.speed = sp; player.aiming = false; player.sprinting = false; player.inCover = false;
+      player.y = insideCell ? 0.035 : NC.groundH(player.x, player.z);
+      player.mesh.position.set(player.x, player.y, player.z);
+      player.mesh.rotation.set(0, player.angle, 0);
+      player.mesh.visible = !G.camClose;
+      if (player.slideT <= 0) { player.rollCd = 0.22; if (player.ch) { player.ch.setLean(0); player.ch.play('idle', { fade: 0.12 }); } }
+      return;
+    }
+    // 翻越矮障碍：沿抛物线越过并落到障碍另一侧
+    if ((player.vaultT || 0) > 0) {
+      player.vaultT = Math.max(0, player.vaultT - dt);
+      const k = 1 - player.vaultT / player.vaultT0, e = k * k * (3 - 2 * k);
+      const px = player.vaultX0 + (player.vaultX1 - player.vaultX0) * e, pz = player.vaultZ0 + (player.vaultZ1 - player.vaultZ0) * e;
+      const ghv = NC.groundH(px, pz);
+      player.x = px; player.z = pz; player.y = ghv + Math.sin(k * Math.PI) * 0.82; player.vy = 0; player.speed = 5;
+      player.aiming = false; player.sprinting = false; player.inCover = false;
+      player.mesh.position.set(player.x, player.y, player.z);
+      player.mesh.rotation.set(0, player.angle, 0);
+      player.mesh.visible = !G.camClose;
+      if (player.vaultT <= 0) {
+        player.y = NC.groundH(player.x, player.z);
+        if (player.ch) { player.ch.play('land', { once: true, restart: true, fade: 0.06, speed: 1.8 }); player.jumpAnimT = 0.1; }
+      }
+      return;
+    }
     if ((player.rollT || 0) > 0) {
       player.rollT = Math.max(0, player.rollT - dt);
       const rx = player.rollDx || 0, rz = player.rollDz || 1, rsp = 11.5;
@@ -859,7 +926,18 @@
       player.angle = NC.angleTo(player.angle, Math.atan2(mx, mz), dt * 12);
       player.phase += sp * dt * 1.9;
       player.speed = sp;
-    } else player.speed = 0;
+      player.accelT = Math.min(1, (player.accelT === undefined ? 0 : player.accelT) + dt / 0.18);
+    } else { player.speed = 0; player.accelT = 0; }
+    player.sprinting = moving && sprint && !player.aiming;
+    // 贴墙掩体：四周 1 米内有墙体 / 掩体时自动进入掩体状态（瞄准镜头更近、敌人更难命中）
+    if (!insideCell) {
+      let near = false;
+      for (let i = 0; i < 4 && !near; i++) {
+        const a = i * Math.PI * 0.5;
+        if (NC.hitAABB(player.x + Math.sin(a) * 0.95, player.z + Math.cos(a) * 0.95, 0.4)) near = true;
+      }
+      player.inCover = near;
+    } else player.inCover = false;
     // 车辆碰撞：步行时不能穿过车身（把玩家沿最小穿透方向推出车体）
     if (G.vehicles && !insideCell) {
       for (let i = 0; i < G.vehicles.length; i++) {
@@ -884,13 +962,32 @@
     if (player.jump) {
       player.jump = false;
       if (player.y <= gh + 0.03 && player.vy === 0) {
-        player.vy = 7.4; NC.audio.ui();
-        if (player.ch) { player.ch.play('jump', { once: true, restart: true, fade: 0.06, speed: 1.5 }); player.jumpAnimT = 0.42; }
+        // 朝向矮障碍起跳 → 翻越（冲刺/奔跑/行走时自动触发）
+        let vx = moving ? mx : Math.sin(player.angle), vz = moving ? mz : Math.cos(player.angle);
+        const vt = (!insideCell && moving) ? findVault(player.x, player.z, vx, vz) : null;
+        if (vt) {
+          player.vaultT = 0.42; player.vaultT0 = 0.42; player.vaultX0 = player.x; player.vaultZ0 = player.z; player.vaultX1 = vt.x; player.vaultZ1 = vt.z;
+          player.vy = 0; player.angle = Math.atan2(vx, vz);
+          if (player.ch) { player.ch.play('jumpRun', { once: true, restart: true, fade: 0.06, speed: 1.9 }); player.jumpAnimT = 0.42; }
+          NC.audio.ui();
+        } else {
+          player.vy = 7.4; NC.audio.ui();
+          if (player.ch) { player.ch.play('jump', { once: true, restart: true, fade: 0.06, speed: 1.5 }); player.jumpAnimT = 0.42; }
+        }
       }
     }
     if (player.vy !== 0 || player.y > gh + 0.001) {
+      const vyBefore = player.vy;
       player.vy -= 24 * dt; player.y += player.vy * dt;
-      if (player.y <= gh) { player.y = gh; player.vy = 0; }
+      if (player.y <= gh) {
+        player.y = gh; player.vy = 0;
+        // 落地缓冲：从高处落下时屈膝卸力（land 动作 + 短暂硬直）
+        if (vyBefore < -6.5 && player.landT <= 0) {
+          player.landT = 0.16;
+          if (player.ch) { player.ch.play('land', { once: true, restart: true, fade: 0.06, speed: 1.75 }); player.jumpAnimT = 0.16; }
+          NC.audio.land ? NC.audio.land() : 0;
+        }
+      }
       if (insideCell && player.y > 2.55) { player.y = 2.55; if (player.vy > 0) player.vy = 0; }   // 室内天花板
     } else player.y = gh;
     // 动画
@@ -961,11 +1058,11 @@
       }
     }
     if (c.type === 'moto') {
-      // 摩托：玩家当骑手（坐姿），跟着车身倾斜压弯
-      player.mesh.visible = !G.camClose;
+      // 摩托：玩家当骑手（坐姿），跟着车身大幅压弯（倾斜角取车辆实际 roll）
+      player.mesh.visible = !G.camClose && G.camMode !== 1;
       const bx = -Math.sin(c.angle) * 0.34, bz = -Math.cos(c.angle) * 0.34;
       player.mesh.position.set(c.x + bx, 0.16, c.z + bz);
-      player.mesh.rotation.set(0, c.angle, NC.clamp(-c.steer * Math.abs(c.speed) * 0.0045, -0.09, 0.09) * 0.7);
+      player.mesh.rotation.set(c.pitch || 0, c.angle, (c.leanZ || 0) * 0.92);
       if (player.ch) { player.ch.play('sit', { fade: 0.14 }); player.ch.update(dt); }
     } else {
       player.mesh.visible = false;
@@ -1351,7 +1448,8 @@
     const ty = player.car ? 1.1 : player.y + 1.1;
     let dx = tx - x, dy = ty - y, dz = tz - z;
     const d = Math.hypot(dx, dz) || 1;
-    const a = Math.atan2(dx, dz) + NC.rand(-(spread || 0.11), spread || 0.11);
+    const sp2 = (spread || 0.11) * (player.inCover ? 1.5 : 1);   // 贴墙掩体：受弹面小，敌人更难打中
+    const a = Math.atan2(dx, dz) + NC.rand(-sp2, sp2);
     const sp = 72;
     G.bullets.push({ x, y, z, vx: Math.sin(a) * sp, vy: (dy / d) * sp * 0.45, vz: Math.cos(a) * sp, life: 1.3, owner: 'cop', dmg: dmg || 7 });
     NC.particles.muzzle(x, y, z);
@@ -1382,7 +1480,7 @@
   // ---------------- 三期：翻滚 / 小弟分工 / 贿赂警察 ----------------
   function doRoll() {
     if (!player.onFoot || G.panelOpen || G.dialogOpen) return;
-    if ((player.rollCd || 0) > 0 || (player.rollT || 0) > 0) return;
+    if ((player.rollCd || 0) > 0 || (player.rollT || 0) > 0 || (player.slideT || 0) > 0 || (player.vaultT || 0) > 0 || (player.slideCd || 0) > 0) return;
     let dx = Math.sin(cam.yaw), dz = Math.cos(cam.yaw);
     const f = { x: Math.sin(cam.yaw), z: Math.cos(cam.yaw) }, r = { x: -Math.cos(cam.yaw), z: Math.sin(cam.yaw) };
     let mx = 0, mz = 0;
@@ -1392,6 +1490,14 @@
     if (I.keys.KeyA || I.keys.ArrowLeft) { mx -= r.x; mz -= r.z; }
     const ml = Math.hypot(mx, mz);
     if (ml > 0.01) { dx = mx / ml; dz = mz / ml; }
+    // 冲刺中按 C → 滑铲（低姿态高速滑行）；其余情况为翻滚闪避
+    if (player.sprinting && !insideCell) {
+      player.slideDx = dx; player.slideDz = dz; player.slideT = 0.62; player.slideCd = 1.15;
+      player.angle = Math.atan2(dx, dz); player.aiming = false; player.reloadT = 0; player.reloadMax = 0;
+      if (player.ch) { player.ch.setLean(0.16); player.ch.play('runStealth', { ground: 6.5, tsMax: 2.2, fade: 0.08, restart: true }); }
+      NC.audio.ui();
+      return;
+    }
     player.rollDx = dx; player.rollDz = dz; player.angle = Math.atan2(dx, dz);
     player.rollT = 0.42; player.rollCd = 0.95; player.aiming = false;
     player.reloadT = 0; player.reloadMax = 0;
@@ -1518,7 +1624,7 @@
     let m = null, ch = null;
     if (NC.Chars && NC.Chars.ready) {
       ch = NC.Chars.make(NC.Chars.lookFromCfg(player.cfg), 1.8);
-      if (ch) { m = ch.holder; if (player.weapon !== 'fist') ch.setWeapon(player.weapon); }
+      if (ch) { m = ch.holder; if (player.weapon !== 'fist') ch.setWeapon(player.weapon); ch.setGrip(player.weapon === 'fist' ? 'fist' : (player.weapon === 'pistol' ? 'pistol' : 'long')); }
     }
     if (!m) {
       m = NC.makeHuman(Object.assign({}, player.cfg, { gun: player.weapon !== 'fist' }));
@@ -1537,7 +1643,7 @@
     if (player.weapon === k) return;
     player.weapon = k; player.cfg.gun = k !== 'fist';
     player.reloadT = 0; player.shootAnimT = 0; player.bloom = 0; player.gunKick = 0; player.punchT = 0;
-    if (player.ch) player.ch.setWeapon(k === 'fist' ? null : k);
+    if (player.ch) { player.ch.setWeapon(k === 'fist' ? null : k); player.ch.setGrip(k === 'fist' ? 'fist' : (k === 'pistol' ? 'pistol' : 'long')); }
     else if (k === 'fist') NC.setHumanWeapon(player.mesh, null); else NC.setHumanWeapon(player.mesh, k);
     NC.audio.ui();
     updateWheel();
@@ -2871,6 +2977,17 @@
 
   function computeCamPos() {
     let tx, ty, tz, dist;
+    if (player.car && G.camMode === 1) {
+      // 引擎盖 / 第一人称视角：镜头固定在车头（摩托为头盔位），鼠标可环视
+      const c = player.car, S = c.spec || {}, moto = c.type === 'moto';
+      const fx = Math.sin(c.angle), fz = Math.cos(c.angle);
+      const off = moto ? 0.02 : (S.l || 4.4) * 0.17;
+      const hy = moto ? 1.42 : (c.type === 'suv' || c.type === 'van' || c.type === 'apc' || c.type === 'tank' || c.type === 'truck') ? 1.58 : 1.22;
+      const px = c.x + fx * off, pz = c.z + fz * off, py = hy + (c.pitch || 0) * 0.5;
+      const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      const lx = Math.sin(cam.yaw) * cp, ly = -sp + 0.06, lz = Math.cos(cam.yaw) * cp;
+      return { x: px, y: py, z: pz, tx: px + lx * 20, ty: py + ly * 20, tz: pz + lz * 20 };
+    }
     if (player.car) {
       const c = player.car;
       tx = c.x; ty = 2.0; tz = c.z;
@@ -2878,9 +2995,11 @@
     } else {
       // 越肩镜头：视点向右侧偏移，主角位于画面左下方，准星不被身体遮挡
       const cp0 = Math.cos(cam.pitch), fx0 = Math.sin(cam.yaw), fz0 = Math.cos(cam.yaw);
-      const sh = player.aiming ? 0.66 : 0.42;
-      tx = player.x - fz0 * sh; ty = player.y + 1.5; tz = player.z + fx0 * sh;
-      dist = player.aiming ? 4.0 : 5.7;
+      const sh = player.aiming ? (player.inCover ? 0.52 : 0.66) : 0.42;
+      tx = player.x - fz0 * sh;
+      ty = player.y + (player.slideT > 0 ? 0.95 : player.vaultT > 0 ? 1.7 : player.landT > 0 ? 1.3 : 1.5);
+      tz = player.z + fx0 * sh;
+      dist = player.aiming ? (player.inCover ? 3.3 : 4.0) : 5.7;
     }
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
@@ -2940,7 +3059,8 @@
       I.mouse.dx = 0; I.mouse.dy = 0;
       return;
     }
-    const sens = 0.0034 * (G.sens || 1);
+    // 瞄准 / 腰射分开灵敏度：举枪瞄准时按 aimSens 比例放慢，便于精确跟枪
+    const sens = 0.0034 * (G.sens || 1) * (!player.car && player.aiming ? (G.aimSens || 0.75) : 1);
     const sensE = 1 + ((G.sens || 1) - 1) * 0.7;   // 边缘转向随灵敏度同步调整（幅度略缓）
     if (player.car) {
       const c = player.car;
@@ -2973,22 +3093,29 @@
     }
     I.mouse.dx = 0; I.mouse.dy = 0;
     const p = computeCamPos();
-    // 视角旋转零延迟：相机始终在「目标点 + 当前朝向 × 距离」上，鼠标一动手就立刻转过去；
-    // 只对镜头距离做平滑（贴墙收近快、离开恢复慢），避免碰撞收放时镜头瞬移，也不会再拖慢转向
-    const odx = p.x - p.tx, ody = p.y - p.ty, odz = p.z - p.tz;
-    const dNow = Math.hypot(odx, ody, odz) || 0.001;
-    if (!(cam.dist > 0)) cam.dist = dNow;
-    if (Math.abs(cam.dist - dNow) < 0.004) cam.dist = dNow;
-    else cam.dist += (dNow - cam.dist) * (1 - Math.exp(-dt * (dNow < cam.dist ? 36 : 9)));
-    const ds = cam.dist / dNow;
-    cam.x = p.tx + odx * ds; cam.y = p.ty + ody * ds; cam.z = p.tz + odz * ds;
-    // 仅在距离平滑“外扩恢复”时相机可能越过遮挡，补一次射线检测（贴墙、拐角不穿模）
-    if (cam.dist > dNow + 0.004) {
-      const h2 = camRay(p.tx, p.ty, p.tz, cam.x, cam.y, cam.z);
-      if (h2 < 1) {
-        const kk = Math.max(0.05, h2 - 0.04);
-        cam.x = p.tx + (cam.x - p.tx) * kk; cam.y = p.ty + (cam.y - p.ty) * kk; cam.z = p.tz + (cam.z - p.tz) * kk;
-        cam.dist = Math.hypot(cam.x - p.tx, cam.y - p.ty, cam.z - p.tz);
+    if (player.car && G.camMode === 1) {
+      // 引擎盖视角：相机直接贴在车头，零延迟跟随
+      cam.x = p.x; cam.y = p.y; cam.z = p.z; cam.dist = 0;
+    } else {
+      // 视角旋转零延迟：相机始终在「目标点 + 当前朝向 × 距离」上，鼠标一动手就立刻转过去；
+      // 只对镜头距离做平滑（贴墙收近快、离开恢复慢），避免碰撞收放时镜头瞬移，也不会再拖慢转向
+      const odx = p.x - p.tx, ody = p.y - p.ty, odz = p.z - p.tz;
+      const dNow = Math.hypot(odx, ody, odz) || 0.001;
+      if (!(cam.dist > 0)) cam.dist = dNow;
+      // 镜头碰撞弹性：被墙体突然顶近时给一点轻微震感，收近后回弹更柔和
+      if (dNow < cam.dist - 0.55 && dt > 0) G.shake = Math.max(G.shake, 1.3);
+      if (Math.abs(cam.dist - dNow) < 0.004) cam.dist = dNow;
+      else cam.dist += (dNow - cam.dist) * (1 - Math.exp(-dt * (dNow < cam.dist ? 34 : 7)));
+      const ds = cam.dist / dNow;
+      cam.x = p.tx + odx * ds; cam.y = p.ty + ody * ds; cam.z = p.tz + odz * ds;
+      // 仅在距离平滑“外扩恢复”时相机可能越过遮挡，补一次射线检测（贴墙、拐角不穿模）
+      if (cam.dist > dNow + 0.004) {
+        const h2 = camRay(p.tx, p.ty, p.tz, cam.x, cam.y, cam.z);
+        if (h2 < 1) {
+          const kk = Math.max(0.05, h2 - 0.04);
+          cam.x = p.tx + (cam.x - p.tx) * kk; cam.y = p.ty + (cam.y - p.ty) * kk; cam.z = p.tz + (cam.z - p.tz) * kk;
+          cam.dist = Math.hypot(cam.x - p.tx, cam.y - p.ty, cam.z - p.tz);
+        }
       }
     }
     if (cam.y < 0.55) cam.y = 0.55;
@@ -3015,7 +3142,9 @@
       if (Math.abs(cam.kickY) < 0.0004) cam.kickY = 0;
       camera.rotateX(cam.kickP); camera.rotateY(cam.kickY);
     }
-    const targetFov = player.car ? 62 + Math.min(15, Math.abs(player.car.speed) * 0.3) : (player.aiming ? 52 : 62);
+    const targetFov = player.car
+      ? (G.camMode === 1 ? 66 + Math.min(14, Math.abs(player.car.speed) * 0.26) : 62 + Math.min(15, Math.abs(player.car.speed) * 0.3))
+      : (player.aiming ? 52 : (player.sprinting ? 68 : 62));
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();
   }
@@ -3636,6 +3765,10 @@
     else if (code === 'KeyV') toggleNav();
     else if (code === 'KeyB') bribePolice();
     else if (code === 'KeyC') doRoll();
+    else if (code === 'KeyX') {
+      if (player.car) { G.camMode = G.camMode ? 0 : 1; notify(G.camMode ? '视角 → 引擎盖 / 第一人称（X 切回）' : '视角 → 追尾镜头', '#9fe8ff'); NC.audio.ui(); }
+      else notify('驾驶时按 X 可切换 追尾 / 引擎盖视角', '#ffd166');
+    }
     else if (code === 'KeyO') togglePhoto();
     else if (code === 'KeyQ') cycleWeapon(-1);
     else if (code === 'KeyE') {
@@ -3718,7 +3851,7 @@
       const c = player.car;
       player.x = c.x; player.z = c.z;
       player.mesh.position.set(c.x - Math.sin(c.angle) * 0.34, 0.16, c.z - Math.cos(c.angle) * 0.34);
-      player.mesh.rotation.set(0, c.angle, NC.clamp(-c.steer * Math.abs(c.speed) * 0.0045, -0.09, 0.09) * 0.7);
+      player.mesh.rotation.set(c.pitch || 0, c.angle, (c.leanZ || 0) * 0.92);
     }
     updatePeds(dt);
     if (!insideCell) updateHomieFollow(dt);
@@ -3742,6 +3875,7 @@
     if (player.ch) player.ch.update(dt);
     animateMarkers(dt);
     NC.particles.update(dt);
+    if (NC.Skid) NC.Skid.update(dt);
 
     // 音频
     if (player.car) { const c = player.car; NC.audio.engine(Math.abs(c.speed) / c.spec.vmax, c.throttle, true); }
@@ -3773,7 +3907,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

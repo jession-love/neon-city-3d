@@ -24,6 +24,7 @@
       this.nitro = 100; this.boost = 0;
       this.sirenT = Math.random() * 3;
       this.hitFlash = 0;
+      this.pitch = 0; this.roll = 0; this.leanZ = 0; this.accelS = 0; this.skidT = 0;
       this.sync(0);
     }
 
@@ -31,7 +32,18 @@
       const m = this.mesh, S = this.spec, u = m.userData;
       m.position.set(this.x, 0, this.z);
       m.rotation.y = this.angle;
-      m.rotation.z = NC.clamp(-this.steer * Math.abs(this.speed) * 0.0045, -0.09, 0.09);
+      // 悬挂与姿态：加速抬头 / 刹车点头（俯仰）+ 过弯侧倾；摩托大幅压弯
+      const moto = this.type === 'moto', spdA = Math.abs(this.speed);
+      const leanT = NC.clamp(-this.steer * spdA * (moto ? 0.03 : 0.0022), moto ? -0.46 : -0.07, moto ? 0.46 : 0.07);
+      const latG = (this.yawRate || 0) * this.speed;
+      const rollT = NC.clamp(leanT + latG * (moto ? 0.0015 : 0.008), moto ? -0.5 : -0.11, moto ? 0.5 : 0.11);
+      const pitchT = NC.clamp(-(this.accelS || 0) * 0.0042, -0.075, 0.075);
+      const k = dt > 0 ? Math.min(1, dt * 8) : 0;
+      this.roll += (rollT - this.roll) * k;
+      this.pitch += (pitchT - this.pitch) * k;
+      this.leanZ = this.roll;
+      m.rotation.x = this.pitch;
+      m.rotation.z = this.roll;
       this.wheelSpin += this.speed * dt / S.wr;
       for (let i = 0; i < u.wheels.length; i++) u.wheels[i].rotation.x = this.wheelSpin;
       for (let i = 0; i < u.fronts.length; i++) u.fronts[i].rotation.y = this.steer * 0.52;
@@ -50,7 +62,12 @@
       const lx = Math.cos(this.angle), lz = -Math.sin(this.angle); // 局部“左”方向
       let vF = this.vx * fx + this.vz * fz;   // 前向速度
       let vL = this.vx * lx + this.vz * lz;   // 侧向滑移速度
+      const vF0 = vF;
       const acc = S.acc;
+      // 车型操控差异：跑车手刹更滑（漂移）、SUV / 货车更稳、警车居中；摩托转向更灵活
+      const ty = this.type;
+      const hbGrip = ty === 'sport' ? 0.85 : ty === 'moto' ? 1.15 : (ty === 'suv' || ty === 'van' || ty === 'truck' || ty === 'apc' || ty === 'tank') ? 2.5 : ty === 'police' ? 1.75 : 1.5;
+      const hbYaw = ty === 'sport' ? 1.68 : ty === 'moto' ? 1.25 : (ty === 'suv' || ty === 'van' || ty === 'truck' || ty === 'apc' || ty === 'tank') ? 1.12 : 1.45;
 
       if (this.throttle > 0) {
         vF += acc * this.throttle * dt * (vF < -0.5 ? 1.7 : 1);
@@ -72,15 +89,25 @@
       vF = NC.clamp(vF, -S.vmax * 0.38, vmax);
       // 侧向抓地：手刹时抓地骤降 → 漂移；雨天湿滑抓地力下降
       const wet = (NC.Env && NC.Env.S && NC.Env.S.cur) ? (NC.Env.S.cur.wet || 0) : 0;
-      const grip = (this.handbrake ? 1.5 : S.grip) * (1 - wet * 0.36);
+      const grip = (this.handbrake ? hbGrip : S.grip) * (1 - wet * 0.36);
       vL -= vL * Math.min(1, grip * dt);
+      // 胎痕：手刹漂移 / 大侧滑时在路面上留下轮胎印（所有车辆通用）
+      this.skidT -= dt;
+      if (NC.Skid && this.skidT <= 0 && Math.abs(vF) > 2.6 && (this.handbrake ? (Math.abs(vL) > 0.7 || Math.abs(vF) > 4.5) : Math.abs(vL) > 3.0)) {
+        this.skidT = 0.03;
+        const rl = (S.l || 4.4) * 0.3, hw = (S.w || 1.9) * 0.38;
+        const rx = this.x - fx * rl, rz = this.z - fz * rl;
+        NC.Skid.add(rx + lx * hw, rz + lz * hw, this.angle, 0.21);
+        NC.Skid.add(rx - lx * hw, rz - lz * hw, this.angle, 0.21);
+      }
 
       // 转向角速度（自行车模型近似）：低速即可打满方向，高速逐渐收敛
       const spd = Math.abs(vF);
       const sf = Math.min(1, spd / 5.5) * (1 - 0.5 * Math.min(1, spd / S.vmax));
-      const yawRate = this.steer * 2.4 * sf * (vF < -0.2 ? -1 : 1) * (this.handbrake ? 1.45 : 1);
+      const yawRate = this.steer * (ty === 'moto' ? 2.95 : 2.4) * sf * (vF < -0.2 ? -1 : 1) * (this.handbrake ? hbYaw : 1);
       this.angle += yawRate * dt;
       this.yawRate = yawRate;
+      this.accelS = NC.clamp((vF - vF0) / Math.max(dt, 0.001), -26, 26);
 
       // 以旧角度合成世界速度（保持侧滑矢量），再推进位置
       this.vx = fx * vF + lx * vL;
@@ -196,6 +223,53 @@
     }
   }
   NC.Vehicle = Vehicle;
+
+  // ======================= 胎痕（实例化贴地轮胎印，自动淡出回收） =======================
+  NC.Skid = (function () {
+    const MAX = 260, LIFE = 7;
+    let mesh = null, data = [], head = 0, inited = false;
+    const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
+    const _zero = new THREE.Vector3(0, -50, 0);
+    function init(scene) {
+      if (inited) return; inited = true;
+      const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: 0x0a0a0c, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      mesh = new THREE.InstancedMesh(geo, mat, MAX);
+      mesh.frustumCulled = false; mesh.renderOrder = 1;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      _q.identity(); _s.set(0, 0, 0);
+      _m.compose(_zero, _q, _s);
+      for (let i = 0; i < MAX; i++) { mesh.setMatrixAt(i, _m); data.push({ life: 0, x: 0, y: 0, z: 0, a: 0, w: 0.2 }); }
+      scene.add(mesh);
+    }
+    function add(x, z, angle, w) {
+      if (!mesh) return;
+      const d = data[head];
+      d.x = x; d.z = z; d.a = angle; d.w = w || 0.2; d.life = LIFE;
+      d.y = (NC.groundH ? NC.groundH(x, z) : 0) + 0.03;
+      head = (head + 1) % MAX;
+    }
+    function update(dt) {
+      if (!mesh) return;
+      let dirty = false;
+      for (let i = 0; i < MAX; i++) {
+        const d = data[i];
+        if (d.life <= 0) continue;
+        d.life -= dt;
+        if (d.life <= 0) {
+          _q.identity(); _s.set(0, 0, 0); _m.compose(_zero, _q, _s); mesh.setMatrixAt(i, _m);
+        } else {
+          const k = d.life / LIFE, w = d.w * (0.45 + 0.55 * Math.min(1, k * 2.2));
+          _e.set(0, d.a, 0); _q.setFromEuler(_e);
+          _p.set(d.x, d.y, d.z); _s.set(w, 1, 1.05);
+          _m.compose(_p, _q, _s); mesh.setMatrixAt(i, _m);
+        }
+        dirty = true;
+      }
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
+    }
+    return { init: init, add: add, update: update };
+  })();
 
   // ======================= 行人 / 警察 =======================
 

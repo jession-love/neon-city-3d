@@ -24,8 +24,9 @@
   // ---------------- 角色名册 ----------------
   // skel:'rpm' = Ready Player Me 高清角色（Mixamo 命名骨架，1024 贴图 + 法线/粗糙度），其余为 Rocketbox（Bip01 骨架）
   const RPM_M = 'RPM_Male_02', RPM_F = 'RPM_Female_01';
-  const RPM_MALES = ['RPM_Male_01', 'RPM_Male_02', 'RPM_Male_03', 'RPM_Male_04', 'RPM_Male_05', 'RPM_Male_06'];
-  const RPM_FEMALES = ['RPM_Female_01', 'RPM_Female_02'];
+  const RPM_MALES = ['RPM_Male_01', 'RPM_Male_02', 'RPM_Male_03', 'RPM_Male_04', 'RPM_Male_05', 'RPM_Male_06',
+    'RPM_Male_02_N', 'RPM_Male_02_R', 'RPM_Male_03_B', 'RPM_Male_04_K', 'RPM_Male_06_G'];
+  const RPM_FEMALES = ['RPM_Female_01', 'RPM_Female_02', 'RPM_Female_03', 'RPM_Female_01_M', 'RPM_Female_02_P'];
   const MODELS = {
     'RPM_Male_01': { name: '蓝色球衣', h: 1.82, skel: 'rpm' },
     'RPM_Male_02': { name: '灰卫衣', h: 1.80, skel: 'rpm' },
@@ -35,6 +36,15 @@
     'RPM_Male_06': { name: '黑西装', h: 1.80, skel: 'rpm' },
     'RPM_Female_01': { name: '运动套装', h: 1.68, skel: 'rpm' },
     'RPM_Female_02': { name: '白色大衣', h: 1.70, skel: 'rpm' },
+    'RPM_Female_03': { name: '瑜伽套装', h: 1.67, skel: 'rpm' },
+    // 同款换色变体（共用基础模型骨架与动作，仅给上衣换色 → 路人造型更丰富）
+    'RPM_Male_02_N': { name: '藏青卫衣', h: 1.80, skel: 'rpm', base: 'RPM_Male_02', tint: 0x4a6fa5 },
+    'RPM_Male_02_R': { name: '酒红卫衣', h: 1.80, skel: 'rpm', base: 'RPM_Male_02', tint: 0xb5484f },
+    'RPM_Male_03_B': { name: '宝蓝毛衣', h: 1.80, skel: 'rpm', base: 'RPM_Male_03', tint: 0x3f63c8 },
+    'RPM_Male_04_K': { name: '卡其衬衫', h: 1.80, skel: 'rpm', base: 'RPM_Male_04', tint: 0xd9c49a },
+    'RPM_Male_06_G': { name: '深灰西装', h: 1.80, skel: 'rpm', base: 'RPM_Male_06', tint: 0x5b6270 },
+    'RPM_Female_01_M': { name: '薄荷运动装', h: 1.68, skel: 'rpm', base: 'RPM_Female_01', tint: 0x6fd0b8 },
+    'RPM_Female_02_P': { name: '樱粉大衣', h: 1.70, skel: 'rpm', base: 'RPM_Female_02', tint: 0xe8a0b8 },
     'Male_Adult_13': { name: '黑皮夹克', h: 1.82 },
     'Male_Adult_08': { name: '蓝衬衫', h: 1.80 },
     'Male_Adult_05': { name: '米色夹克', h: 1.81 },
@@ -78,6 +88,9 @@
     { id: 'RPM_Male_06', name: '黑西装 · 商务精英', desc: '高清角色 · 解放西路夜场常客' },
     { id: 'RPM_Female_01', name: '运动套装 · 她', desc: '高清角色 · 清爽活力' },
     { id: 'RPM_Female_02', name: '白色大衣 · 她', desc: '高清角色 · 都市夜归人' },
+    { id: 'RPM_Female_03', name: '瑜伽套装 · 她', desc: '高清角色 · 运动达人' },
+    { id: 'RPM_Male_02_N', name: '藏青卫衣 · 街头', desc: '高清角色 · 换色款' },
+    { id: 'RPM_Male_02_R', name: '酒红卫衣 · 街头', desc: '高清角色 · 换色款' },
     { id: 'Male_Adult_12', name: '深蓝夹克 · 街头主角', desc: '夹克配牛仔裤，星城夜色里的常客' },
     { id: 'Male_Adult_13', name: '印花 T 恤 · 潮人', desc: '黑白印花短袖配牛仔裤' },
     { id: 'Male_Adult_08', name: '蓝衬衫 · 白领', desc: '写字楼通勤风' },
@@ -132,12 +145,28 @@
 
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
   const Q_GUN_LEVEL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-  const _wHandQ = new THREE.Quaternion(), _wRootQ = new THREE.Quaternion(), _wMountQ = new THREE.Quaternion();
+  const _wHandQ = new THREE.Quaternion(), _wRootQ = new THREE.Quaternion(), _wMountQ = new THREE.Quaternion(), _wFingerQ = new THREE.Quaternion();
+  const _AX_X = new THREE.Vector3(1, 0, 0), _AX_Z = new THREE.Vector3(0, 0, 1);
+  // 握持手指弯曲量（弧度，按指节 1/2/3）：手枪单手握 / 长枪双手握 / 空手拳
+  const GRIP = {
+    pistol: {
+      R: { Thumb: [0.45, 0.35, 0.25], Index: [0.45, 0.55, 0.35], Middle: [0.95, 1.05, 0.75], Ring: [1.0, 1.1, 0.8], Pinky: [1.05, 1.1, 0.8] },
+      L: { Thumb: [0.35, 0.3, 0.2], Index: [0.7, 0.8, 0.55], Middle: [0.8, 0.9, 0.6], Ring: [0.85, 0.95, 0.65], Pinky: [0.9, 1.0, 0.65] },
+    },
+    long: {
+      R: { Thumb: [0.5, 0.4, 0.25], Index: [0.55, 0.65, 0.4], Middle: [0.95, 1.05, 0.75], Ring: [1.0, 1.1, 0.8], Pinky: [1.05, 1.1, 0.8] },
+      L: { Thumb: [0.5, 0.4, 0.3], Index: [0.85, 0.95, 0.65], Middle: [0.9, 1.0, 0.7], Ring: [0.95, 1.0, 0.7], Pinky: [1.0, 1.05, 0.7] },
+    },
+    fist: {
+      R: { Thumb: [0.6, 0.5, 0.3], Index: [1.15, 1.2, 0.85], Middle: [1.15, 1.2, 0.85], Ring: [1.15, 1.2, 0.85], Pinky: [1.15, 1.2, 0.85] },
+      L: { Thumb: [0.6, 0.5, 0.3], Index: [1.15, 1.2, 0.85], Middle: [1.15, 1.2, 0.85], Ring: [1.15, 1.2, 0.85], Pinky: [1.15, 1.2, 0.85] },
+    },
+  };
 
-  // 随机路人造型（约四分之一概率用高清 RPM 角色）
-  function randomLook() { return { model: Math.random() < 0.24 ? pick(Math.random() < 0.62 ? RPM_MALES : RPM_FEMALES) : pick(CIV) }; }
-  function randomMaleLook() { return { model: Math.random() < 0.24 ? pick(RPM_MALES) : pick(CIV_MALE) }; }
-  function randomFemaleLook() { return { model: Math.random() < 0.2 ? pick(RPM_FEMALES) : pick(CIV_FEMALE) }; }
+  // 随机路人造型（大部分为高清 RPM 角色：9 套基础造型 + 7 套换色变体）
+  function randomLook() { return { model: Math.random() < 0.62 ? pick(Math.random() < 0.64 ? RPM_MALES : RPM_FEMALES) : pick(CIV) }; }
+  function randomMaleLook() { return { model: Math.random() < 0.6 ? pick(RPM_MALES) : pick(CIV_MALE) }; }
+  function randomFemaleLook() { return { model: Math.random() < 0.58 ? pick(RPM_FEMALES) : pick(CIV_FEMALE) }; }
   function randomCopLook() { return { model: pick(POLICE) }; }
   function swatLook() { return { model: pick(SWAT) }; }
   // 旧 cfg（skin/shirt/pants/…/model）→ 新 look
@@ -223,10 +252,19 @@
     _template: function (id) {
       let tpl = Chars._tpl.get(id);
       if (tpl) return tpl;
-      const g = Chars._glb[id];
+      const baseId = (MODELS[id] && MODELS[id].base) || id;
+      const g = Chars._glb[baseId];
       if (!g) { Chars.missing.push(id); return null; }
       const sk = skelOf(id), BN = BONES[sk], clips = sk === 'rpm' ? Chars.clipsRpm : Chars.clips;
       const root = THREE.SkeletonUtils.clone(g.scene);
+      const M = MODELS[id] || {};
+      if (M.tint !== undefined) {
+        root.traverse(function (o) {
+          if (o.isMesh && o.material && /Outfit_Top/.test(o.material.name || '')) {
+            o.material = o.material.clone(); o.material.color.setHex(M.tint);
+          }
+        });
+      }
       root.traverse(function (o) { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; } });
       root.updateMatrixWorld(true);
       // 身高：Bip01 由头骨 + 头高推算；RPM 直接取头顶骨（HeadTop_End）高度（脚底在 y=0）
@@ -247,6 +285,59 @@
         baseH = Math.max(0.5, (hy + 0.13) - (fy - 0.102));
       }
       const minY = -yShift;
+      // 手指握持 / 躯干前倾标定（RPM 骨架）：自动判断手指弯曲轴向与脊柱前倾轴向，适配不同角色
+      let fingers = null, curlSign = 1, leanSign = 1, leanAxis = _AX_X, spineName = '';
+      if (sk === 'rpm') {
+        const hb = root.getObjectByName('RightHand'), i1 = root.getObjectByName('RightHandIndex1'), i4 = root.getObjectByName('RightHandIndex4');
+        if (hb && i1 && i4) {
+          const hp = new THREE.Vector3(), p4 = new THREE.Vector3(), q0 = i1.quaternion.clone(), tq = new THREE.Quaternion();
+          hb.getWorldPosition(hp); i4.getWorldPosition(p4);
+          const d0 = p4.distanceTo(hp);
+          i1.quaternion.copy(q0).multiply(tq.setFromAxisAngle(_AX_X, 1.1)); root.updateMatrixWorld(true); i4.getWorldPosition(p4);
+          const d1 = p4.distanceTo(hp);
+          i1.quaternion.copy(q0).multiply(tq.setFromAxisAngle(_AX_X, -1.1)); root.updateMatrixWorld(true); i4.getWorldPosition(p4);
+          const d2 = p4.distanceTo(hp);
+          i1.quaternion.copy(q0); root.updateMatrixWorld(true);
+          curlSign = d1 <= d2 ? 1 : -1;
+          if (Math.min(d1, d2) > d0 - 0.004) curlSign = 0;   // 无法弯曲则不做握持
+        }
+        const sp = root.getObjectByName('Spine1') || root.getObjectByName('Spine');
+        const hd = root.getObjectByName('Head'), hpB = root.getObjectByName('Hips');
+        if (sp && hd && hpB) {
+          spineName = sp.name;
+          const q0 = sp.quaternion.clone(), tq = new THREE.Quaternion(), hw = new THREE.Vector3(), hz = new THREE.Vector3();
+          const mz = function () { root.updateMatrixWorld(true); hd.getWorldPosition(hw); hpB.getWorldPosition(hz); return hw.z - hz.z; };
+          const z0 = mz();
+          let best = 0, ax = _AX_X, sg = 1;
+          for (let ai = 0; ai < 2; ai++) {
+            const A = ai === 0 ? _AX_X : _AX_Z;
+            for (let si = -1; si <= 1; si += 2) {
+              sp.quaternion.copy(q0).multiply(tq.setFromAxisAngle(A, 0.3 * si));
+              const dz = mz() - z0;
+              if (dz > best) { best = dz; ax = A; sg = si; }
+            }
+          }
+          sp.quaternion.copy(q0); root.updateMatrixWorld(true);
+          if (best > 0.01) { leanAxis = ax; leanSign = sg; } else spineName = '';
+        }
+        if (curlSign) {
+          fingers = [];
+          const fl = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
+          for (let si = 0; si < 2; si++) {
+            const side = si === 0 ? 'Right' : 'Left', key = si === 0 ? 'R' : 'L';
+            for (let fi = 0; fi < fl.length; fi++) {
+              const f = fl[fi];
+              for (let k = 1; k <= 3; k++) {
+                const bn = side + 'Hand' + f + k, b = root.getObjectByName(bn);
+                if (!b) continue;
+                fingers.push({ name: bn, q: b.quaternion.clone(), f: f, k: k,
+                  c: { pistol: GRIP.pistol[key][f][k - 1], long: GRIP.long[key][f][k - 1], fist: GRIP.fist[key][f][k - 1] } });
+              }
+            }
+          }
+          if (!fingers.length) fingers = null;
+        }
+      }
       // 持枪挂点朝向：在瞄准姿势下让枪口(-Y)指向角色正前方(+Z)、枪身(+Z)朝上(+Y)
       let mountQ = null, mountQR = null;
       const hand = root.getObjectByName(BN.handR);
@@ -268,7 +359,8 @@
         mountQ = calcMount('pistol-idle-aim', 0.45);
         mountQR = calcMount('rifle-idle', 0.6);
       }
-      tpl = { root: root, baseH: baseH, minY: minY, mountQ: mountQ, mountQR: mountQR || mountQ, skel: sk, clips: clips, handR: BN.handR, handL: BN.handL };
+      tpl = { root: root, baseH: baseH, minY: minY, mountQ: mountQ, mountQR: mountQR || mountQ, skel: sk, clips: clips, handR: BN.handR, handL: BN.handL,
+        fingers: fingers, curlSign: curlSign, leanSign: leanSign, leanAxis: leanAxis, spineName: spineName };
       Chars._tpl.set(id, tpl);
       Chars._tplKeys.push(id);
       if (Chars._tplKeys.length > 24) { const k = Chars._tplKeys.shift(); Chars._tpl.delete(k); }
@@ -306,11 +398,22 @@
       const mixer = new THREE.AnimationMixer(root);
       const actions = {};
       let current = null, currentName = '', flashT = 0, flashCol = 0;
+      const fingerBones = [];
+      if (tpl.fingers) for (let i = 0; i < tpl.fingers.length; i++) {
+        const f = tpl.fingers[i], b = bones.get(f.name);
+        if (b) fingerBones.push({ bone: b, q: f.q, c: f.c });
+      }
+      const spineBone = tpl.spineName ? bones.get(tpl.spineName) : null;
       const ctl = {
         holder: holder, root: root, bones: bones, mixer: mixer, mats: mats, meshes: meshes,
         height: targetH, model: look.model, scale: sc, skel: tpl.skel, handR: tpl.handR, handL: tpl.handL, _clips: tpl.clips,
         mountQ: tpl.mountQ, mountQR: tpl.mountQR || tpl.mountQ,
         gun: null, gunKind: null, gunMount: null,
+        gripMode: null, gripW: 0, _gripOn: false, lean: 0, leanW: 0,
+        // 握持姿势：'pistol' 单手握枪 / 'long' 双手长枪 / 'fist' 握拳 / null 放松
+        setGrip: function (m) { this.gripMode = m || null; },
+        // 躯干前倾（弧度，奔跑时使用；平滑过渡）
+        setLean: function (a) { this.lean = a || 0; },
         play: function (name, o) {
           o = o || {};
           const clipName = CLIPS[name] || name;
@@ -361,6 +464,35 @@
               this.gunMount.quaternion.slerp(_wMountQ, Math.min(1, dt * (dq > 0.8 ? 22 : 14)));
             }
           }
+          // 手指握持（RPM 骨架：动作不含手指轨道，按武器叠加静态弯曲）
+          if (fingerBones.length) {
+            const gt = this.gripMode ? 1 : 0;
+            if (this.gripW !== gt) this.gripW += (gt - this.gripW) * Math.min(1, dt * 12);
+            if (Math.abs(this.gripW - gt) < 0.01) this.gripW = gt;
+            if (this.gripW > 0.001) {
+              const mode = this.gripMode || 'pistol', w = this.gripW * tpl.curlSign;
+              for (let i = 0; i < fingerBones.length; i++) {
+                const fb = fingerBones[i], c = fb.c[mode] || 0;
+                _wFingerQ.setFromAxisAngle(_AX_X, c * w);
+                fb.bone.quaternion.copy(fb.q).multiply(_wFingerQ);
+              }
+              this._gripOn = true;
+            } else if (this._gripOn) {
+              for (let i = 0; i < fingerBones.length; i++) fingerBones[i].bone.quaternion.copy(fingerBones[i].q);
+              this._gripOn = false;
+            }
+          }
+          // 躯干前倾（奔跑 / 冲刺时叠加在动画脊柱之上）
+          if (spineBone) {
+            if (this.leanW !== this.lean) {
+              this.leanW += (this.lean - this.leanW) * Math.min(1, dt * 6);
+              if (Math.abs(this.lean - this.leanW) < 0.002) this.leanW = this.lean;
+            }
+            if (Math.abs(this.leanW) > 0.002) {
+              _wFingerQ.setFromAxisAngle(tpl.leanAxis, this.leanW * tpl.leanSign);
+              spineBone.quaternion.multiply(_wFingerQ);
+            }
+          }
           // 定格：一次性动作（如倒地）到达指定时间后停住，避免播放到末尾自带的“爬起来”片段
           if (current && current._holdAt && current.time >= current._holdAt) { current.time = current._holdAt; current.paused = true; }
           if (flashT > 0) {
@@ -374,7 +506,7 @@
         // 在右手挂载枪械
         setWeapon: function (kind) {
           if (this.gunMount) { if (this.gunMount.parent) this.gunMount.parent.remove(this.gunMount); this.gunMount = null; this.gun = null; this.gunKind = null; }
-          if (!kind) return null;
+          if (!kind) { if (this.gripMode !== 'fist') this.gripMode = null; return null; }
           const hand = bones.get(this.handR) || bones.get(this.handL);
           if (!hand) return null;
           const mount = new THREE.Group();
@@ -391,6 +523,7 @@
           mount.add(g);
           hand.add(mount);
           this.gunMount = mount; this.gun = g; this.gunKind = kind;
+          this.gripMode = isLong ? 'long' : 'pistol';
           return g;
         },
         // 枪口世界坐标
