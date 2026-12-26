@@ -25,8 +25,10 @@
   // skel:'rpm' = Ready Player Me 高清角色（Mixamo 命名骨架，1024 贴图 + 法线/粗糙度），其余为 Rocketbox（Bip01 骨架）
   const RPM_M = 'RPM_Male_02', RPM_F = 'RPM_Female_01';
   const RPM_MALES = ['RPM_Male_01', 'RPM_Male_02', 'RPM_Male_03', 'RPM_Male_04', 'RPM_Male_05', 'RPM_Male_06',
-    'RPM_Male_02_N', 'RPM_Male_02_R', 'RPM_Male_03_B', 'RPM_Male_04_K', 'RPM_Male_06_G'];
-  const RPM_FEMALES = ['RPM_Female_01', 'RPM_Female_02', 'RPM_Female_03', 'RPM_Female_01_M', 'RPM_Female_02_P'];
+    'RPM_Male_02_N', 'RPM_Male_02_R', 'RPM_Male_03_B', 'RPM_Male_04_K', 'RPM_Male_06_G',
+    'RPM_Male_01_S', 'RPM_Male_02_O', 'RPM_Male_03_D', 'RPM_Male_05_C'];
+  const RPM_FEMALES = ['RPM_Female_01', 'RPM_Female_02', 'RPM_Female_03', 'RPM_Female_01_M', 'RPM_Female_02_P',
+    'RPM_Female_01_L', 'RPM_Female_03_S'];
   const MODELS = {
     'RPM_Male_01': { name: '蓝色球衣', h: 1.82, skel: 'rpm' },
     'RPM_Male_02': { name: '灰卫衣', h: 1.80, skel: 'rpm' },
@@ -45,6 +47,12 @@
     'RPM_Male_06_G': { name: '深灰西装', h: 1.80, skel: 'rpm', base: 'RPM_Male_06', tint: 0x5b6270 },
     'RPM_Female_01_M': { name: '薄荷运动装', h: 1.68, skel: 'rpm', base: 'RPM_Female_01', tint: 0x6fd0b8 },
     'RPM_Female_02_P': { name: '樱粉大衣', h: 1.70, skel: 'rpm', base: 'RPM_Female_02', tint: 0xe8a0b8 },
+    'RPM_Male_01_S': { name: '墨绿球衣', h: 1.82, skel: 'rpm', base: 'RPM_Male_01', tint: 0x2e6b52 },
+    'RPM_Male_02_O': { name: '焦糖卫衣', h: 1.80, skel: 'rpm', base: 'RPM_Male_02', tint: 0xc98a4b },
+    'RPM_Male_03_D': { name: '藏蓝毛衣', h: 1.80, skel: 'rpm', base: 'RPM_Male_03', tint: 0x3b4c78 },
+    'RPM_Male_05_C': { name: '米白西装', h: 1.80, skel: 'rpm', base: 'RPM_Male_05', tint: 0xe6ded0 },
+    'RPM_Female_01_L': { name: '丁香运动装', h: 1.68, skel: 'rpm', base: 'RPM_Female_01', tint: 0xa998d8 },
+    'RPM_Female_03_S': { name: '珊瑚瑜伽服', h: 1.67, skel: 'rpm', base: 'RPM_Female_03', tint: 0xe58b78 },
     'Male_Adult_13': { name: '黑皮夹克', h: 1.82 },
     'Male_Adult_08': { name: '蓝衬衫', h: 1.80 },
     'Male_Adult_05': { name: '米色夹克', h: 1.81 },
@@ -164,10 +172,23 @@
     },
   };
 
-  // 随机路人造型（大部分为高清 RPM 角色：9 套基础造型 + 7 套换色变体）
-  function randomLook() { return { model: Math.random() < 0.62 ? pick(Math.random() < 0.64 ? RPM_MALES : RPM_FEMALES) : pick(CIV) }; }
-  function randomMaleLook() { return { model: Math.random() < 0.6 ? pick(RPM_MALES) : pick(CIV_MALE) }; }
-  function randomFemaleLook() { return { model: Math.random() < 0.58 ? pick(RPM_FEMALES) : pick(CIV_FEMALE) }; }
+  // 随机路人造型（约 86% 高清 RPM：9 套基础 + 13 套换色变体，并随机配眼镜/帽子/背包削弱克隆感）
+  function rollAcc() {
+    const p = Math.random();
+    return p < 0.20 ? 'glasses' : p < 0.32 ? 'cap' : p < 0.43 ? 'bag' : null;
+  }
+  function randomLook() {
+    const rpm = Math.random() < 0.86;
+    return { model: rpm ? pick(Math.random() < 0.64 ? RPM_MALES : RPM_FEMALES) : pick(CIV), acc: rpm ? rollAcc() : null };
+  }
+  function randomMaleLook() {
+    const rpm = Math.random() < 0.85;
+    return { model: rpm ? pick(RPM_MALES) : pick(CIV_MALE), acc: rpm ? rollAcc() : null };
+  }
+  function randomFemaleLook() {
+    const rpm = Math.random() < 0.85;
+    return { model: rpm ? pick(RPM_FEMALES) : pick(CIV_FEMALE), acc: rpm ? rollAcc() : null };
+  }
   function randomCopLook() { return { model: pick(POLICE) }; }
   function swatLook() { return { model: pick(SWAT) }; }
   // 旧 cfg（skin/shirt/pants/…/model）→ 新 look
@@ -224,6 +245,61 @@
     rpm: { head: 'Head', foot: 'LeftFoot', handR: 'RightHand', handL: 'LeftHand', headTop: 'HeadTop_End' },
   };
   function skelOf(id) { const m = MODELS[id]; return m && m.skel === 'rpm' ? 'rpm' : 'bip'; }
+
+  // 高清路人的轻量配饰（眼镜 / 棒球帽 / 双肩包），削弱同款换色的克隆感
+  const ACC_MAT = {
+    frame: new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.34, metalness: 0.55 }),
+    lens: new THREE.MeshPhysicalMaterial({ color: 0x14202e, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.72, envMapIntensity: 1.5 }),
+    cap: new THREE.MeshStandardMaterial({ color: 0x2c3a4c, roughness: 0.88, metalness: 0.0 }),
+    bag: new THREE.MeshStandardMaterial({ color: 0x343a42, roughness: 0.9, metalness: 0.0 }),
+  };
+  function attachAccessory(root, bones, acc, sc) {
+    const bone = bones.get('Head') || bones.get('Spine2');
+    if (!bone) return;
+    root.updateMatrixWorld(true);
+    const bw = new THREE.Vector3(), bq = new THREE.Quaternion(), bs = new THREE.Vector3();
+    bone.matrixWorld.decompose(bw, bq, bs);
+    const inv = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+    const head = bones.get('Head'), top = bones.get('HeadTop_End');
+    const hw = new THREE.Vector3();
+    if (head) head.getWorldPosition(hw); else hw.copy(bw);
+    const tw = new THREE.Vector3();
+    const topY = (top && (top.getWorldPosition(tw), tw.y > hw.y + 0.05)) ? tw.y : hw.y + 0.22 * sc;
+    const g = new THREE.Group();
+    if (acc === 'glasses') {
+      const eyeY = topY - 0.115 * sc, fz = hw.z + 0.095 * sc;
+      const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); };
+      add(new THREE.BoxGeometry(0.052 * sc, 0.034 * sc, 0.01 * sc), ACC_MAT.lens, -0.037 * sc, eyeY, fz);
+      add(new THREE.BoxGeometry(0.052 * sc, 0.034 * sc, 0.01 * sc), ACC_MAT.lens, 0.037 * sc, eyeY, fz);
+      add(new THREE.BoxGeometry(0.022 * sc, 0.005 * sc, 0.01 * sc), ACC_MAT.frame, 0, eyeY + 0.004 * sc, fz);
+      for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.006 * sc, 0.006 * sc, 0.11 * sc), ACC_MAT.frame, sx * 0.065 * sc, eyeY + 0.004 * sc, fz - 0.055 * sc);
+    } else if (acc === 'cap') {
+      const cy = topY - 0.015 * sc;
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.115 * sc, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), ACC_MAT.cap);
+      crown.scale.y = 0.62; crown.position.set(hw.x, cy, hw.z); g.add(crown);
+      const brim = new THREE.Mesh(new THREE.BoxGeometry(0.18 * sc, 0.012 * sc, 0.11 * sc), ACC_MAT.cap);
+      brim.position.set(hw.x, cy + 0.005 * sc, hw.z + 0.115 * sc); brim.rotation.x = 0.12; g.add(brim);
+    } else if (acc === 'bag') {
+      const sp = bones.get('Spine2') || bones.get('Spine1');
+      const sw = new THREE.Vector3();
+      if (sp) sp.getWorldPosition(sw); else sw.copy(hw).setY(hw.y - 0.42 * sc);
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.28 * sc, 0.36 * sc, 0.14 * sc), ACC_MAT.bag);
+      bag.position.set(sw.x, sw.y - 0.02 * sc, sw.z - 0.17 * sc); g.add(bag);
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.20 * sc, 0.14 * sc, 0.025 * sc), ACC_MAT.frame);
+      pocket.position.set(sw.x, sw.y - 0.08 * sc, sw.z - 0.245 * sc); g.add(pocket);
+      for (const sx of [-1, 1]) {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.035 * sc, 0.38 * sc, 0.02 * sc), ACC_MAT.frame);
+        strap.position.set(sw.x + sx * 0.10 * sc, sw.y + 0.02 * sc, sw.z - 0.09 * sc); g.add(strap);
+      }
+    }
+    // 配件以世界坐标生成，换算到挂点骨骼局部空间后随动画一起运动
+    const invQ = bq.clone().invert();
+    g.children.slice().forEach(function (m) {
+      m.position.applyMatrix4(inv);
+      m.quaternion.premultiply(invQ);
+      bone.add(m);
+    });
+  }
 
   const Chars = NC.Chars = {
     ready: false, clips: new Map(), clipsRpm: new Map(), _glb: {}, _tpl: new Map(), _tplKeys: [], missing: [],
@@ -389,11 +465,23 @@
           if (o.material) {
             o.material = o.material.clone();
             if (o.material.emissive) o.material.emissive.setRGB(0, 0, 0);
+            if (tpl.skel === 'rpm') {
+              // RPM 原材质偏塑料：收敛高光与金属度，布料/皮肤更哑光柔和
+              const nm = (o.material.name || '').toLowerCase();
+              const isSkin = /skin|face|head|neck|hand|ear/.test(nm) && !/shirt|cloth|pants|jacket|hair|shoe/.test(nm);
+              o.material.roughness = isSkin ? Math.max(0.58, Math.min(0.76, o.material.roughness || 0.7)) : Math.max(0.72, Math.min(0.94, (o.material.roughness || 0.75) + 0.14));
+              o.material.metalness = Math.min(o.material.metalness || 0, isSkin ? 0.0 : 0.05);
+              o.material.envMapIntensity = isSkin ? 0.32 : 0.40;
+              if (o.material.clearcoat !== undefined) o.material.clearcoat = 0;
+              o.material.needsUpdate = true;
+            }
             o.material.userData.baseColor = o.material.color ? o.material.color.getHex() : 0xffffff;
             mats.push(o.material); meshes.push(o);
           }
         }
       });
+      // 高清路人随机配饰（眼镜 / 帽子 / 背包）；主角与剧情角色不传 acc
+      if (look.acc && tpl.skel === 'rpm') attachAccessory(root, bones, look.acc, sc);
       // 脚下接触阴影（随角色移动，补足低角度阳光下的落地感）
       if (NC.makeBlob) { const bl = NC.makeBlob(1.25 / sc, 1.05 / sc, 0.5); bl.position.y = 0.045 / sc; bl.rotation.z = 0; holder.add(bl); }
       const mixer = new THREE.AnimationMixer(root);
