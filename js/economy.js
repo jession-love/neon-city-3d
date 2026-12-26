@@ -10,12 +10,14 @@
     { name: '梅溪湖 · 湖畔公馆', x: -8700, z: -560, price: 9000, desc: '环湖路与艺术中心之间的安静住处' },
   ];
   const PAINTS = [0xff5a2d, 0x2ec4d6, 0xffd166, 0xe85d75, 0x8be9ff, 0x394222, 0x1b1d24, 0xf2f4f8];
+  const RIM_COLORS = [0xd9b24a, 0xd0d6df, 0xd23b3b, 0x181a20];   // 定制轮毂：金 / 银铬 / 竞速红 / 哑光黑
+  const RENTS = [90, 190, 300];                                  // 各房产每 75 秒的房租收入
   const P = { cars: [], house: -1, nextId: 1 };
-  let api = null, autoT = 0;
+  let api = null, autoT = 0, rentT = 0;
 
   function notify(t, c) { api.notify(t, c); }
   function focus() { return api.focus(); }
-  function priceUpgrade(k) { return { paint: 150, tires: 380, nitro: 620, armor: 950 }[k] || 0; }
+  function priceUpgrade(k) { return { paint: 150, rims: 320, tires: 380, nitro: 620, engine: 880, armor: 950 }[k] || 0; }
   function priceRepair(c) { return Math.max(40, Math.round((1 - c.hp / c.maxHp) * 260)); }
 
   function ensureModParts(v, S) {
@@ -58,13 +60,23 @@
     if (!v || v.dead) return;
     const S = NC.CAR_SPECS[v.type];
     if (!S) return;
-    if (v.spec === S) { v.spec = Object.assign({}, S); v.mesh.userData.spec = v.spec; }
+    // 每次都从原始参数重建，避免重复调用时改装属性叠乘
+    v.spec = Object.assign({}, S); v.mesh.userData.spec = v.spec;
     v.upg = Object.assign({}, upg);
     v.maxHp = S.hp;
     if (v.upg.tires) v.spec.grip = Math.round(S.grip * 1.28 * 10) / 10;
-    if (v.upg.nitro) { v.spec.vmax = Math.round(S.vmax * 1.16); v.spec.acc = Math.round(S.acc * 1.22); }
+    if (v.upg.engine) { v.spec.vmax = Math.round(v.spec.vmax * 1.09); v.spec.acc = Math.round(v.spec.acc * 1.12); }
+    if (v.upg.nitro) { v.spec.vmax = Math.round(v.spec.vmax * 1.16); v.spec.acc = Math.round(v.spec.acc * 1.22); }
     if (v.upg.armor) { v.spec.hp = Math.round(S.hp * 1.55); v.maxHp = v.spec.hp; }
     if (typeof v.upg.color === 'number' && v.mesh.userData.paint) v.mesh.userData.paint.color.setHex(v.upg.color);
+    // 定制轮毂：替换轮毂材质颜色（可重复更换）
+    if (v.upg.rims && v.mesh.userData.wheels && v.mesh.userData.wheels.length) {
+      const rc = typeof v.upg.rimColor === 'number' ? v.upg.rimColor : RIM_COLORS[0];
+      for (const wg of v.mesh.userData.wheels) {
+        const rim = wg.children[1];
+        if (rim && rim.isMesh) rim.material = new THREE.MeshStandardMaterial({ color: rc, metalness: 0.92, roughness: 0.24, envMapIntensity: 1.2 });
+      }
+    }
     const mp = ensureModParts(v, S), moto = v.type === 'moto' || v.type === 'tank' || v.type === 'apc';
     mp.spoiler.visible = !!v.upg.nitro && !moto;
     mp.bull.visible = !!v.upg.armor && !moto;
@@ -74,7 +86,7 @@
   }
   function makeCarEntry(type, color, upg) {
     const S = NC.CAR_SPECS[type] || NC.CAR_SPECS.sedan;
-    const u = Object.assign({ paint: 0, tires: false, nitro: false, armor: false }, upg || {});
+    const u = Object.assign({ paint: 0, rims: false, tires: false, nitro: false, engine: false, armor: false }, upg || {});
     if (!u.color) u.color = color || 0x8899aa;
     return { id: P.nextId++, type: type, color: u.color, hp: Math.round(S.hp * (u.armor ? 1.55 : 1)), maxHp: Math.round(S.hp * (u.armor ? 1.55 : 1)), upg: u, x: 0, z: 0 };
   }
@@ -152,7 +164,7 @@
     const cost = priceUpgrade(key);
     if (!cost) return false;
     if (key === 'paint' && ent.upg.paint) { notify('这辆车已经做过个性喷漆', '#ffd166'); return false; }
-    if (key !== 'paint' && ent.upg[key]) { notify('该项改装已安装', '#ffd166'); return false; }
+    if (key !== 'paint' && key !== 'rims' && ent.upg[key]) { notify('该项改装已安装', '#ffd166'); return false; }
     if (api.player.money < cost) { notify('现金不足 · 需要 $' + cost, '#ff8b6b'); return false; }
     api.player.money -= cost;
     if (key === 'paint') {
@@ -160,6 +172,9 @@
       const cur = ent.upg.color;
       const opts = PAINTS.filter(c => c !== cur);
       ent.upg.color = NC.pick(opts); ent.upg.paint = true;
+    } else if (key === 'rims') {
+      const cur = ent.upg.rimColor;
+      ent.upg.rimColor = NC.pick(RIM_COLORS.filter(c => c !== cur)); ent.upg.rims = true;
     } else ent.upg[key] = true;
     const S = NC.CAR_SPECS[ent.type] || NC.CAR_SPECS.sedan;
     ent.maxHp = Math.round(S.hp * (ent.upg.armor ? 1.55 : 1));
@@ -168,7 +183,7 @@
     for (const v of api.G.vehicles) {
       if (!v.dead && v.driver === 'player' && v.garageId === id) { applyUpgrade(v, ent.upg); v.hp = ent.hp; }
     }
-    const names = { paint: '个性喷漆', tires: '高性能轮胎', nitro: '氮气加速', armor: '防弹装甲' };
+    const names = { paint: '个性喷漆', rims: '定制轮毂', tires: '高性能轮胎', nitro: '氮气加速', engine: '引擎强化', armor: '防弹装甲' };
     notify('改装完成 · ' + names[key] + '（-$' + cost + '）', '#7dffb2');
     if (api.audio && api.audio.cash) api.audio.cash();
     return true;
@@ -190,8 +205,9 @@
     if (P.house === id) { notify('这里已经是你的住所', '#ffd166'); return false; }
     if (api.player.money < h.price) { notify('现金不足 · 需要 $' + h.price, '#ff8b6b'); return false; }
     api.player.money -= h.price; P.house = id;
-    notify('购得房产 · ' + h.name + '！可在房产页休息与快速传送', '#7dffb2');
+    notify('购得房产 · ' + h.name + '！可在房产页休息 / 传送，每月还有房租到账', '#7dffb2');
     if (api.audio && api.audio.ok) api.audio.ok();
+    saveSilent();   // 购房即存盘点
     return true;
   }
   function rest() {
@@ -200,7 +216,8 @@
     api.player.hp = 100;
     if (api.G.wanted > 0) { api.G.wanted = 0; api.G.heat = 0; api.clearPolice(); }
     if (api.Env && api.Env.addTime) api.Env.addTime(6);
-    notify('在「' + HOUSES[P.house].name + '」休息 6 小时 · 体力回满，通缉消除', '#7dffb2');
+    saveSilent();   // 在家休息 = 存盘点：自动存档
+    notify('在「' + HOUSES[P.house].name + '」休息 6 小时 · 体力回满，通缉消除 · 进度已存档', '#7dffb2');
     return true;
   }
   function teleportHome() {
@@ -269,14 +286,25 @@
   function update(dt) {
     autoT += dt;
     if (autoT >= 45) { autoT = 0; saveSilent(); }
+    // 房产租金：持有房产期间持续产生被动收入
+    if (P.house >= 0 && api && api.G.state === 'play') {
+      rentT += dt;
+      if (rentT >= 75) {
+        rentT = 0;
+        const rent = RENTS[P.house] || RENTS[0];
+        api.player.money += rent;
+        notify('房租到账 · ' + HOUSES[P.house].name + ' +$' + rent, '#7dffb2');
+        if (api.audio && api.audio.cash) api.audio.cash();
+      }
+    }
   }
   function saveSilent() {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch (e) {}
   }
-  function resetActive() { P.cars = []; P.house = -1; P.nextId = 1; autoT = 0; starter(); }
+  function resetActive() { P.cars = []; P.house = -1; P.nextId = 1; autoT = 0; rentT = 0; starter(); }
 
   NC.Economy = {
-    P: P, HOUSES: HOUSES,
+    P: P, HOUSES: HOUSES, RIM_COLORS: RIM_COLORS, RENTS: RENTS,
     init: function (a) { api = a; starter(); },
     update: update, save: save, load: load, hasSave: hasSave,
     addCurrentCar: addCurrentCar, summon: summon, sell: sell, upgrade: upgrade, repair: repair,

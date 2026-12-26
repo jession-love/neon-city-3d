@@ -272,6 +272,8 @@
   })();
 
   // ======================= 行人 / 警察 =======================
+  // 雨天雨伞（共享几何，按路人随机配色）
+  const UMB = { canopy: null, stick: null, cols: [0x1a1c24, 0x9c2f3a, 0x2a5fa8, 0xd4a72c, 0x2f8f6a, 0xe7e7ea] };
 
   class Ped {
     constructor(scene, cfg, look) {
@@ -290,12 +292,32 @@
       this.bx = 0; this.bz = 0; this.t = 0; this.dir = 1;
       this.knockVx = 0; this.knockVz = 0; this.fall = 0;
       this.remove = false;
+      this.umbrella = null; this.umbWant = Math.random() < 0.55;
       this.hx = 24; this.hz = 24;
       this.per = 4 * (this.hx + this.hz);
       this.walkClip = NC.pick(['walk', 'walk2', 'walk3']);
       this.idleClip = Math.random() < 0.5 ? 'idle' : 'idle2';
       this.deathClip = Math.random() < 0.72 ? 'death1' : 'death2';
       this.hitT = 0; this.shootAnimT = 0;
+    }
+
+    // 雨天打伞：由 main.js 的 syncUmbrellas 按天气同步
+    setUmbrella(on) {
+      if (on === !!this.umbrella) return;
+      if (!on) { if (this.umbrella) { this.mesh.remove(this.umbrella); this.umbrella = null; } return; }
+      if (!UMB.canopy) {
+        UMB.canopy = new THREE.ConeGeometry(0.62, 0.24, 12, 1, true);
+        UMB.stick = new THREE.CylinderGeometry(0.014, 0.014, 0.94, 6);
+      }
+      const g = new THREE.Group();
+      const col = UMB.cols[Math.floor(Math.random() * UMB.cols.length)];
+      const cm = new THREE.MeshStandardMaterial({ color: col, roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide });
+      const can = new THREE.Mesh(UMB.canopy, cm); can.position.y = 1.79; g.add(can);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.11, 6), cm); tip.position.y = 1.93; g.add(tip);
+      const st = new THREE.Mesh(UMB.stick, new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.55, roughness: 0.42 }));
+      st.position.y = 1.33; g.add(st);
+      g.rotation.z = 0.1; g.rotation.x = -0.06;
+      this.mesh.add(g); this.umbrella = g;
     }
 
     setBlock(bx, bz, t, dir, hx, hz) {
@@ -339,6 +361,11 @@
         return;
       }
       if (this.hitT > 0) this.hitT -= dt;
+      if (this.drop && !this.dead) {
+        this.mesh.position.set(this.x, NC.groundH(this.x, this.z) + this.drop.h, this.z);
+        this.mesh.rotation.set(0, this.angle, 0);
+        return;
+      }
       if (this.state === 'cop') { this.updateCop(dt); return; }
       if (this.state === 'homie') { this.updateHomie(dt); return; }
       if (this.state === 'story') {
@@ -362,6 +389,23 @@
         sp = 5.2;
         if (this.panicT <= 0 && this.state === 'flee') this.state = 'walk';
       }
+      // 行人等红灯：路口附近遇上红灯时在人行道边驻足等候
+      let waitRed = false;
+      if (this.panicT <= 0 && this.hitT <= 0 && NC.crossingsNear && NC.tlPhase) {
+        const cs = NC.crossingsNear(this.x, this.z, 9);
+        if (cs.length) {
+          const it = cs[0];
+          // 沿道路方向取对应相位；红灯停、绿灯行
+          const st = NC.tlPhase(it.ci, 0, NC.game.time);
+          const st2 = NC.tlPhase(it.ci, 1, NC.game.time);
+          if (st === 2 || st2 === 2) waitRed = true;
+        }
+      }
+      if (waitRed) {
+        if (this.ch) { this.ch.play(this.idleClip, { fade: 0.18 }); this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z); this.mesh.rotation.set(0, this.angle, 0); }
+        else NC.poseHuman(this.mesh, this.phase, 0, {});
+        return;
+      }
       this.t += this.dir * sp * dt;
       this.applyPos(dt);
       this.phase += sp * dt * 2.5;
@@ -379,7 +423,9 @@
 
     updateCop(dt) {
       const P = NC.player;
-      const tx = P.car ? P.car.x : P.x, tz = P.car ? P.car.z : P.z;
+      const search = NC.game && NC.game.search && NC.game.lastSeen;
+      const tx = search ? NC.game.lastSeen.x : (P.car ? P.car.x : P.x);
+      const tz = search ? NC.game.lastSeen.z : (P.car ? P.car.z : P.z);
       const dx = tx - this.x, dz = tz - this.z;
       const dist = Math.hypot(dx, dz) || 1;
       this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 9);
