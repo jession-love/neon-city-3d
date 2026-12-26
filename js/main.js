@@ -314,6 +314,7 @@
       lb.addEventListener('click', () => { NC.audio.init(); NC.audio.resume(); NC.audio.ui(); startGame(true); });
     }
     try { const sv = parseFloat(localStorage.getItem('nc3d_sens')); if (sv >= 0.4 && sv <= 2.5) G.sens = Math.round(sv * 10) / 10; } catch (e) {}
+    try { navOn = localStorage.getItem('nc3d_nav') === '1'; } catch (e) {}
     G.state = 'menu';
   }
 
@@ -404,6 +405,8 @@
     if ($('photoBar')) $('photoBar').classList.add('hidden');
     if ($('hud')) $('hud').classList.remove('hidden');
     G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false; G.lmBoardOpen = false; G.foodBuff = 0; G.homieMode = 'follow'; G.peakWanted = 0; G.bribed = false; player.rollT = 0; player.rollCd = 0;
+    homieStopT = 0; homieRefreshCd = 0;
+    navCache = null;
     if ($('shop')) $('shop').classList.add('hidden');
     if ($('jobBoard')) $('jobBoard').classList.add('hidden');
     if ($('econBoard')) $('econBoard').classList.add('hidden');
@@ -1330,7 +1333,7 @@
   function scarePeds(x, z, r) {
     const r2 = r * r;
     for (const p of G.peds) {
-      if (p.dead || p.isCop) continue;
+      if (p.dead || p.isCop || p.homie) continue;
       const dx = p.x - x, dz = p.z - z;
       if (dx * dx + dz * dz < r2) p.scare(6);
     }
@@ -1396,6 +1399,42 @@
     notify(hold ? '小弟指令：原地驻守警戒（按 U 切回跟随）' : '小弟指令：跟随作战（按 U 原地驻守）', hold ? '#ffd166' : '#7dffb2');
     NC.audio.ui();
     updatePhone();
+  }
+  // 小弟掉队自动归队：玩家停车 / 停步后，把距离过远的小弟刷新到身边（驻守模式除外）
+  let homieStopT = 0, homieRefreshCd = 0;
+  function updateHomieFollow(dt) {
+    const car = player.car;
+    const tx = car ? car.x : player.x, tz = car ? car.z : player.z;
+    const moving = car ? Math.abs(car.speed) > 1.2 : player.speed > 0.8;
+    if (moving) { homieStopT = 0; homieRefreshCd = 0; return; }
+    homieStopT += dt;
+    homieRefreshCd -= dt;
+    if (homieStopT < 0.45 || homieRefreshCd > 0) return;
+    homieRefreshCd = 0.45;
+    const far = car ? 46 : 40;
+    let back = 0;
+    for (const p of G.peds) {
+      if (!p.homie || p.dead || p.holdMode) continue;
+      if (Math.hypot(p.x - tx, p.z - tz) <= far) continue;
+      let q = null;
+      for (let k = 0; k < 3; k++) {
+        const s = freeSpot(tx, tz, 3.4, 10);
+        if (s && Math.hypot(s.x - tx, s.z - tz) < 30) { q = s; break; }
+      }
+      if (!q) continue;
+      p.x = q.x; p.z = q.z; p.holdMode = false; p.holdX = undefined;
+      p.state = 'homie'; p.fall = 0; p.hitT = 0; p.phase = 0;
+      p.angle = Math.atan2(tx - q.x, tz - q.z);
+      p.mesh.visible = true;
+      p.mesh.position.set(q.x, NC.groundH(q.x, q.z), q.z);
+      p.mesh.rotation.set(0, p.angle, 0);
+      NC.particles.ring(q.x, 1.0, q.z, 0.35, 0.9, 0.5, 10);
+      back++;
+    }
+    if (back > 0) {
+      notify(back > 1 ? back + ' 名小弟已归队' : '小弟已归队', '#7dffb2');
+      NC.audio.ok();
+    }
   }
   function bribePolice() {
     if (G.wanted <= 0) { notify('当前没有通缉，无需贿赂', '#9fe8ff'); return; }
@@ -2980,6 +3019,120 @@
     stadium: '#7a4a50', southstation: '#4a5a74', ifs: '#3c5a8a', broadcast: '#4a5a80', binjiang: '#5a5a6a',
     meixihu: '#6a6a78', hnu: '#5a3a34', academy: '#6a5240', yuelu: '#255c3c', park: '#255c3c',
   };
+
+  // ---------------- 任务导航（V 开关）：小地图显示前往当前目标的道路路线 ----------------
+  let navOn = false, navCache = null;
+  // 当前最值得导航的目标：主线 > 差事中心任务 > 街头事件 > 随机差事
+  function navTarget() {
+    if (insideCell) return null;
+    if (NC.Story && NC.Story.active()) {
+      const mk = NC.Story.state.mk;
+      return mk ? { x: mk.x, z: mk.z, name: '主线目标', color: '#ffc24a' } : null;
+    }
+    const jh = NC.Jobs && NC.Jobs.hud();
+    if (jh) return { x: jh.x, z: jh.z, name: jh.name, color: '#ffd84a' };
+    if (NC.Events) { const eh = NC.Events.hud(); if (eh) return { x: eh.x, z: eh.z, name: eh.name, color: '#ff6b6b' }; }
+    const m = G.mission;
+    if (m.stage === 1) return { x: m.tx, z: m.tz, name: '送达目标', color: '#45f0d8' };
+    if (m.stage === 0 && m.cool <= 0) return { x: m.x, z: m.z, name: '差事接取点', color: '#ffd84a' };
+    return null;
+  }
+  function toggleNav() {
+    navOn = !navOn;
+    navCache = null;
+    try { localStorage.setItem('nc3d_nav', navOn ? '1' : '0'); } catch (e) {}
+    if (navOn) {
+      const t = navTarget();
+      if (!t) notify('任务导航已开启 · 当前没有可导航的目标', '#9fe8ff');
+      else {
+        if (NC.Nav) NC.Nav.build();
+        notify('任务导航已开启 · 前往「' + t.name + '」（V 关闭）', '#7ff3ff');
+      }
+    } else notify('任务导航已关闭', '#9fe8ff');
+    NC.audio.ui();
+  }
+  function updateNav() {
+    if (!navOn) { navCache = null; return; }
+    const t = navTarget();
+    if (!t) { navCache = null; return; }
+    const fx = G.focusX(), fz = G.focusZ();
+    const now = performance.now();
+    const c = navCache;
+    const need = !c || c.tx !== t.x || c.tz !== t.z || Math.hypot(fx - c.sx, fz - c.sz) > 24 || now - c.at > 5000;
+    if (!need) return;
+    if (c && now - c.at < 320) return;   // 目标持续移动时最多约 3 次/秒重算
+    if (!NC.Nav || !NC.Nav.build()) return;
+    const res = NC.Nav.route(fx, fz, t.x, t.z);
+    navCache = { sx: fx, sz: fz, tx: t.x, tz: t.z, at: now, name: t.name, color: t.color, pts: res.pts, dist: res.dist, ok: res.ok, partial: !!res.partial };
+  }
+  // 地图上的路线：深色描边 + 亮青主线 + 流动虚线
+  function drawNavRoute(w2s) {
+    const c = navCache;
+    if (!navOn || !c || !c.pts || c.pts.length < 2) return;
+    const pts = c.pts;
+    mctx.save();
+    mctx.lineJoin = 'round'; mctx.lineCap = 'round';
+    mctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const q = w2s(pts[i].x, pts[i].z);
+      if (i === 0) mctx.moveTo(q[0], q[1]); else mctx.lineTo(q[0], q[1]);
+    }
+    mctx.strokeStyle = 'rgba(4,10,20,0.82)'; mctx.lineWidth = 7; mctx.stroke();
+    mctx.strokeStyle = c.ok ? 'rgba(95,245,255,0.95)' : 'rgba(255,209,102,0.9)'; mctx.lineWidth = 3.6; mctx.stroke();
+    mctx.setLineDash([5, 13]);
+    mctx.lineDashOffset = -((G.time * 28) % 18);
+    mctx.strokeStyle = 'rgba(255,255,255,0.95)'; mctx.lineWidth = 2.2; mctx.stroke();
+    // 目标不在路网可达范围内（江心洲 / 山上）：最后一段离路直线用橙色虚线表示
+    if (c.partial && pts.length >= 2) {
+      const a = w2s(pts[pts.length - 2].x, pts[pts.length - 2].z), b = w2s(pts[pts.length - 1].x, pts[pts.length - 1].z);
+      mctx.setLineDash([4, 5]); mctx.lineDashOffset = 0;
+      mctx.beginPath(); mctx.moveTo(a[0], a[1]); mctx.lineTo(b[0], b[1]);
+      mctx.strokeStyle = 'rgba(4,10,20,0.8)'; mctx.lineWidth = 6; mctx.stroke();
+      mctx.strokeStyle = 'rgba(255,196,90,0.95)'; mctx.lineWidth = 3; mctx.stroke();
+    }
+    mctx.restore();
+  }
+  // 目标标记：在视野内画脉冲圆环，超出小地图范围时贴边显示方向箭头
+  function drawNavTarget(w2s, S) {
+    if (!navOn || !navCache) return;
+    const c = navCache, col = c.color || '#5ff5ff';
+    const q0 = w2s(c.tx, c.tz);
+    const m = 14;
+    if (q0[0] >= m && q0[0] <= S - m && q0[1] >= m && q0[1] <= S - m) {
+      const r = 5.5 + Math.sin(G.time * 5.5) * 1.8;
+      mctx.beginPath(); mctx.arc(q0[0], q0[1], r, 0, 7);
+      mctx.strokeStyle = 'rgba(0,0,0,0.8)'; mctx.lineWidth = 3.4; mctx.stroke();
+      mctx.strokeStyle = col; mctx.lineWidth = 2.2; mctx.stroke();
+      mctx.fillStyle = col; mctx.beginPath(); mctx.arc(q0[0], q0[1], 2.4, 0, 7); mctx.fill();
+    } else {
+      const cx = S / 2, cy = S / 2, dx = q0[0] - cx, dy = q0[1] - cy;
+      const half = S / 2 - 13, k = half / (Math.max(Math.abs(dx), Math.abs(dy)) || 1);
+      const x = cx + dx * k, y = cy + dy * k, a = Math.atan2(dy, dx);
+      mctx.save(); mctx.translate(x, y); mctx.rotate(a);
+      mctx.fillStyle = col; mctx.strokeStyle = 'rgba(0,0,0,0.85)'; mctx.lineWidth = 2;
+      mctx.beginPath(); mctx.moveTo(9, 0); mctx.lineTo(-5, 6.5); mctx.lineTo(-1.5, 0); mctx.lineTo(-5, -6.5); mctx.closePath();
+      mctx.fill(); mctx.stroke();
+      mctx.restore();
+    }
+  }
+  // 小地图左上角的导航状态徽标
+  function drawNavBadge(S) {
+    if (!navOn) return;
+    const has = !!(navCache && navCache.pts);
+    const txt = has ? '导航 ' + Math.round(navCache.dist) + 'm' : '导航 · 暂无目标';
+    mctx.save();
+    mctx.font = '700 10px "Microsoft YaHei", "PingFang SC", sans-serif';
+    mctx.textAlign = 'left'; mctx.textBaseline = 'middle';
+    const w = mctx.measureText(txt).width + 14;
+    mctx.fillStyle = 'rgba(6,14,24,0.84)';
+    mctx.beginPath();
+    if (mctx.roundRect) mctx.roundRect(6, 6, w, 18, 7); else mctx.rect(6, 6, w, 18);
+    mctx.fill();
+    mctx.strokeStyle = has ? 'rgba(95,245,255,0.65)' : 'rgba(255,255,255,0.25)'; mctx.lineWidth = 1; mctx.stroke();
+    mctx.fillStyle = has ? '#aef8ff' : 'rgba(255,255,255,0.6)';
+    mctx.fillText(txt, 13, 15.5);
+    mctx.restore();
+  }
   function drawMinimap() {
     const S = 176, Wd = W(), base = Wd.minimap;
     if (insideCell && NC.Interiors) { NC.Interiors.drawPlan(mctx, S, insideCell, player.x, player.z, cam.yaw); return; }
@@ -3002,6 +3155,7 @@
       mctx.lineWidth = 2.6; mctx.strokeStyle = 'rgba(6,10,18,0.85)'; mctx.strokeText(l.t, q[0], q[1]);
       mctx.fillStyle = l.kind === 1 ? 'rgba(160,230,255,0.95)' : 'rgba(255,244,220,0.95)'; mctx.fillText(l.t, q[0], q[1]);
     }
+    drawNavRoute(w2s);
     // 现金与物资掉落
     for (const pk of G.pickups) {
       if (pk.taken) continue;
@@ -3100,6 +3254,7 @@
     for (const pd of G.peds) { if (!pd.dead && pd.gang) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#ff2d4d'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.mil) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#e83a2a'; mctx.fillRect(q[0] - 3, q[1] - 3, 6, 6); mctx.strokeStyle = '#fff'; mctx.lineWidth = 0.8; mctx.strokeRect(q[0] - 3, q[1] - 3, 6, 6); } } }
     for (const pd of G.peds) { if (!pd.dead && pd.homie) { const q = w2s(pd.x, pd.z); if (q[0] > -4 && q[0] < S + 4 && q[1] > -4 && q[1] < S + 4) { mctx.fillStyle = '#7dffb2'; mctx.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); mctx.strokeStyle = '#0b2018'; mctx.lineWidth = 1; mctx.strokeRect(q[0] - 2.5, q[1] - 2.5, 5, 5); } } }
+    drawNavTarget(w2s, S);
     // 玩家箭头
     const q = w2s(fx, fz);
     const a = player.car ? player.car.angle : player.angle;
@@ -3113,6 +3268,7 @@
     mctx.closePath(); mctx.fill(); mctx.stroke();
     // 视野圈
     mctx.strokeStyle = 'rgba(255,255,255,0.16)'; mctx.lineWidth = 1; mctx.beginPath(); mctx.arc(S / 2, S / 2, 24, 0, 7); mctx.stroke();
+    drawNavBadge(S);
   }
 
   function districtName(x, z) {
@@ -3459,6 +3615,7 @@
     else if (code === 'KeyL') openEconBoard();
     else if (code === 'KeyM') openLandmarkBoard();
     else if (code === 'KeyU') cycleHomieMode();
+    else if (code === 'KeyV') toggleNav();
     else if (code === 'KeyB') bribePolice();
     else if (code === 'KeyC') doRoll();
     else if (code === 'KeyO') togglePhoto();
@@ -3546,6 +3703,7 @@
       player.mesh.rotation.set(0, c.angle, NC.clamp(-c.steer * Math.abs(c.speed) * 0.0045, -0.09, 0.09) * 0.7);
     }
     updatePeds(dt);
+    if (!insideCell) updateHomieFollow(dt);
     updateBullets(dt);
     updateProjectiles(dt);
     updatePickups(dt);
@@ -3583,6 +3741,7 @@
 
     updateCamera(dt);
     syncSun();
+    updateNav();
     updateHud();
     if (!G.holdRender) renderFrame(dt);
   }
@@ -3596,7 +3755,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);

@@ -394,10 +394,10 @@
       }
       // 掉队太远：瞬移到玩家附近（避免被建筑卡死永远跟不上；驻守模式不瞬移）
       if (!hold && dist > 75) {
-        for (let k = 0; k < 10; k++) {
-          const a = Math.random() * 6.283, r = 5 + Math.random() * 5;
+        for (let k = 0; k < 32; k++) {
+          const a = Math.random() * 6.283, r = 4 + Math.random() * 22;
           const x = tx + Math.cos(a) * r, z = tz + Math.sin(a) * r;
-          if (!NC.hitAABB(x, z, 0.5) && !NC.inWater(x, z)) { this.x = x; this.z = z; break; }
+          if (!NC.hitAABB(x, z, 0.5) && !NC.inWater(x, z)) { this.x = x; this.z = z; this.phase = 0; break; }
         }
       }
       this.shootT -= dt;
@@ -440,7 +440,8 @@
     }
 
     scare(t) {
-      if (this.dead || this.isCop || this.gang || this.story) return;
+      // 小弟是自己人，枪声 / 爆炸不会吓跑他们（否则会永久脱离跟随）
+      if (this.dead || this.isCop || this.gang || this.story || this.homie) return;
       this.state = 'flee'; this.panicT = Math.max(this.panicT, t || 5);
     }
 
