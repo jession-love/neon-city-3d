@@ -230,7 +230,7 @@
       this.t = ((t % this.per) + this.per) % this.per; this.dir = dir;
       this.mesh.visible = true;
       this.applyPos(0);
-      if (this.ch) this.ch.play(this.walkClip, { fade: 0, speed: 1 });
+      if (this.ch) this.ch.play(this.walkClip, { fade: 0, ground: 1.5 });
     }
 
     // 沿矩形街区人行道绕行
@@ -293,7 +293,7 @@
       this.phase += sp * dt * 2.5;
       const run = sp > 3;
       if (this.ch) {
-        if (this.hitT <= 0) this.ch.play(run ? 'run' : this.walkClip, { speed: run ? sp / 5.0 : sp / 1.5, fade: 0.16 });
+        if (this.hitT <= 0) this.ch.play(run ? 'run2' : this.walkClip, { ground: sp, fade: 0.16 });
         this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
         this.mesh.rotation.set(0, this.angle, 0);
       } else {
@@ -312,8 +312,8 @@
       const mil = !!this.mil, rpg = !!this.rpg;
       const keep = rpg ? 19 : mil ? 11 : 8.5;
       let moving = false;
+      const sp = mil ? 5.9 : 5.4;
       if (dist > keep) {
-        const sp = mil ? 5.9 : 5.4;
         const nx = this.x + dx / dist * sp * dt, nz = this.z + dz / dist * sp * dt;
         if (!NC.hitAABB(nx, this.z, 0.5) && !NC.inWater(nx, this.z)) this.x = nx;
         if (!NC.hitAABB(this.x, nz, 0.5) && !NC.inWater(this.x, nz)) this.z = nz;
@@ -330,7 +330,7 @@
           this.ch.play('shoot1', { once: true, restart: true, fade: 0.05, speed: 2.5 });
           this.shootAnimT = 0.42;
         } else if (this.shootAnimT <= 0 && this.hitT <= 0) {
-          if (moving) this.ch.play('runRifle', { speed: 1.2, fade: 0.16 });
+          if (moving) this.ch.play('runRifle', { ground: sp, fade: 0.16 });
           else this.ch.play('aim1', { fade: 0.16 });
         }
         this.mesh.position.set(this.x, NC.groundH(this.x, this.z), this.z);
@@ -372,7 +372,7 @@
       if (hold) { if (this.holdX === undefined) { this.holdX = this.x; this.holdZ = this.z; } }
       const ax = hold ? this.holdX : tx, az = hold ? this.holdZ : tz;
       const adx = ax - this.x, adz = az - this.z, ad = Math.hypot(adx, adz) || 1;
-      let moving = false, run = false;
+      let moving = false, run = false, moveSp = 0;
       if (foe) {
         const ex = foe.x - this.x, ez = foe.z - this.z, ed = Math.hypot(ex, ez) || 1;
         this.angle = NC.angleTo(this.angle, Math.atan2(ex, ez), dt * 10);
@@ -380,7 +380,7 @@
           const sp = 6.0, nx = this.x + ex / ed * sp * dt, nz = this.z + ez / ed * sp * dt;
           if (!NC.hitAABB(nx, this.z, 0.45) && !NC.inWater(nx, this.z)) this.x = nx;
           if (!NC.hitAABB(this.x, nz, 0.45) && !NC.inWater(this.x, nz)) this.z = nz;
-          this.phase += sp * dt * 2.6; moving = true; run = true;
+          this.phase += sp * dt * 2.6; moving = true; run = true; moveSp = sp;
         }
       } else if ((hold && ad > 1.2) || (!hold && dist > 5.5)) {
         this.angle = NC.angleTo(this.angle, Math.atan2(adx, adz), dt * 9);
@@ -388,7 +388,7 @@
         const nx = this.x + adx / ad * sp * dt, nz = this.z + adz / ad * sp * dt;
         if (!NC.hitAABB(nx, this.z, 0.45) && !NC.inWater(nx, this.z)) this.x = nx;
         if (!NC.hitAABB(this.x, nz, 0.45) && !NC.inWater(this.x, nz)) this.z = nz;
-        this.phase += sp * dt * 2.4; moving = true; run = !hold && ad > 14;
+        this.phase += sp * dt * 2.4; moving = true; run = !hold && ad > 14; moveSp = sp;
       } else {
         this.angle = NC.angleTo(this.angle, Math.atan2(dx, dz), dt * 6);
       }
@@ -408,7 +408,7 @@
           this.ch.play('shoot1', { once: true, restart: true, fade: 0.05, speed: 2.4 });
           this.shootAnimT = 0.36;
         } else if (this.shootAnimT <= 0 && this.hitT <= 0) {
-          if (moving) this.ch.play('runRifle', { speed: 1.15, fade: 0.16 });
+          if (moving) this.ch.play('runRifle', { ground: moveSp, fade: 0.16 });
           else if (foe) this.ch.play('aim1', { fade: 0.16 });
           else this.ch.play('idle', { fade: 0.25 });
         }
