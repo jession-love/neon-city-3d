@@ -1,36 +1,38 @@
 /* 星城长沙 3D — 二进制资源加载器
- * 把原先内联在 JS 里的 base64 模型/贴图改为独立 .bin 包 + manifest，
- * 并发下载、按字节进度、超时重试；file:// 下自动回退旧内联包，保证双击可用。 */
+ * 独立二进制包（gzip 流，.bin 命名避免服务器二次编码）+ manifest，
+ * 多源竞速（GitHub Pages / raw / jsDelivr）、按字节进度、停滞超时与失败回退；
+ * file:// 下自动走内联包，保证双击可用。 */
 (function (NC) {
   'use strict';
 
   const binDir = 'assets/bin/';
+  const MIRRORS = [
+    '', // 同源
+    'https://raw.githubusercontent.com/jession-love/neon-city-3d/main/',
+    'https://fastly.jsdelivr.net/gh/jession-love/neon-city-3d@main/',
+    'https://gcore.jsdelivr.net/gh/jession-love/neon-city-3d@main/',
+  ];
   const LEGACY = [
     'assets/cc0-data.js', 'assets/hdri-data.js', 'assets/models3d-data.js',
     'assets/rb-data.js', 'assets/rpm-data.js', 'assets/props-data.js',
   ];
   const L = NC.Loader = {
     ready: false, legacy: false, manifest: null, meta: null,
-    buffers: {}, uris: {}, loadedBytes: 0, totalBytes: 0,
-    load: loadAll, buf: getBuf, uri: getUri,
+    buffers: {}, uris: {}, loadedBytes: 0, totalBytes: 0, restDone: false,
+    load: loadAll, loadRest: loadRest, loadFallback: loadFallback,
+    buf: getBuf, uri: getUri,
   };
-  const byVar = {};   // varName -> { pathKey: item }
+  const byVar = {};
 
   function b64ToBuf(s) {
     const bin = atob(s), u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     return u.buffer;
   }
-  function bufToUri(buf, mime) {
-    return URL.createObjectURL(new Blob([buf], { type: mime || 'application/octet-stream' }));
-  }
+  function bufToUri(buf, mime) { return URL.createObjectURL(new Blob([buf], { type: mime || 'application/octet-stream' })); }
   function setPath(root, keys, val) {
     let o = root;
-    for (let i = 0; i < keys.length - 1; i++) {
-      const k = keys[i];
-      if (!o[k]) o[k] = {};
-      o = o[k];
-    }
+    for (let i = 0; i < keys.length - 1; i++) { const k = keys[i]; if (!o[k]) o[k] = {}; o = o[k]; }
     o[keys[keys.length - 1]] = val;
   }
   function getPath(root, keys) {
@@ -45,103 +47,119 @@
       document.head.appendChild(s);
     });
   }
-  function fetchJSON(url) {
-    return fetchRetry(url, 'json', 3);
+  function ungzip(gz) {
+    return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
-  function fetchRetry(url, mode, tries) {
+
+  // 单源流式下载：连续 25 秒无新数据才中止（慢网络持续下载不被固定时长误杀）
+  function fetchFrom(mirror, rel, isJson, onBytes, outerSignal) {
     return new Promise(function (res, rej) {
-      let left = tries || 3;
-      function attempt() {
-        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = ctl ? setTimeout(function () { ctl.abort(); }, 30000) : null;
-        fetch(url, ctl ? { signal: ctl.signal } : undefined)
-          .then(function (r) {
-            if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
-            if (mode === 'json') return r.json();
-            if (!r.body) return r.arrayBuffer();
-            // 按流读取，实时回报下载字节
-            const total = +(r.headers.get('content-length') || 0);
-            const reader = r.body.getReader();
-            const parts = [];
-            function pump() {
-              return reader.read().then(function (d) {
-                if (d.done) {
-                  let len = 0;
-                  for (let i = 0; i < parts.length; i++) len += parts[i].length;
-                  const out = new Uint8Array(len);
-                  let off = 0;
-                  for (let i = 0; i < parts.length; i++) { out.set(parts[i], off); off += parts[i].length; }
-                  return out.buffer;
-                }
-                parts.push(d.value);
-                if (!L._pkgLoaded) L._pkgLoaded = {};
-                L._pkgLoaded[url] = (L._pkgLoaded[url] || 0) + d.value.length;
-                L.loadedBytes = 0;
-                for (const k in L._pkgLoaded) L.loadedBytes += L._pkgLoaded[k];
-                if (L.totalBytes) L.emit(L.loadedBytes / L.totalBytes);
-                return pump();
-              });
-            }
-            const raw = pump();
-            if (mode === 'bin') {
-              return raw.then(function (gz) {
-                return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-              });
-            }
-            return raw;
-          })
-          .then(function (data) { if (timer) clearTimeout(timer); res(data); })
-          .catch(function (e) {
-            if (timer) clearTimeout(timer);
-            if (--left > 0) { attempt(); return; }
-            rej(e);
-          });
+      const ctl = new AbortController();
+      let settled = false;
+      const clear = function () { clearTimeout(timer); };
+      const done = function (v) { if (!settled) { settled = true; clear(); res(v); } };
+      const fail = function (e) { if (!settled) { settled = true; clear(); try { ctl.abort(); } catch (x) {} rej(e); } };
+      let timer = null;
+      const touch = function () { clearTimeout(timer); timer = setTimeout(function () { fail(new Error('stall timeout')); }, 25000); };
+      if (outerSignal) {
+        if (outerSignal.aborted) { fail(new Error('aborted')); return; }
+        outerSignal.addEventListener('abort', function () { fail(new Error('aborted by race')); });
       }
-      attempt();
+      touch();
+      fetch(mirror + rel, { signal: ctl.signal })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          if (isJson) return r.json().then(done);
+          if (!r.body) return r.arrayBuffer().then(done);
+          const reader = r.body.getReader(), parts = [];
+          function pump() {
+            if (settled) return;
+            reader.read().then(function (d) {
+              if (d.done) {
+                let len = 0; for (let i = 0; i < parts.length; i++) len += parts[i].length;
+                const out = new Uint8Array(len); let off = 0;
+                for (let i = 0; i < parts.length; i++) { out.set(parts[i], off); off += parts[i].length; }
+                done(out.buffer);
+                return;
+              }
+              parts.push(d.value);
+              touch();
+              if (onBytes) onBytes(d.value.length);
+              pump();
+            }).catch(fail);
+          }
+          pump();
+        }).catch(fail);
     });
   }
 
-  L.emit = function (p) {
-    if (L.onProgress) {
-      try { L.onProgress(Math.max(0, Math.min(1, p))); } catch (e) {}
-    }
-  };
+  function mirrorRace(rel, track, ok, outer, fail) {
+    let anyOk = false;
+    const ps = MIRRORS.slice(1).map(function (m) {
+      return fetchFrom(m, rel, false, track, outer.signal).then(function (b) { return ungzip(b); });
+    });
+    Promise.any(ps).then(function (u) { if (!anyOk) { anyOk = true; ok(u); } }).catch(function () { if (!anyOk && fail) fail(); });
+  }
 
-  function loadLegacy(onProgress) {
-    L.legacy = true;
-    let done = 0;
-    return Promise.all(LEGACY.map(function (src) {
-      return loadScript(src).catch(function () {}).then(function () {
-        done++;
-        if (onProgress) onProgress(done / LEGACY.length);
+  // 单包智能下载：先走同源；8 秒内进度 < 45% 自动开多源竞速（先到先用，其余中止）；同源失败立即多源竞速
+  function loadPkgSmart(pkgFile, expectedBytes, track) {
+    const rel = binDir + pkgFile;
+    const outer = new AbortController();
+    let done = false, got = 0;
+    const onBytes = function (n) { got += n; if (track) track(n); };
+    return new Promise(function (res, rej) {
+      setTimeout(function () {
+        if (done || !expectedBytes || got >= expectedBytes * 0.45) return;
+        mirrorRace(rel, onBytes, function (u) { if (!done) { done = true; res(u); } }, outer, null);
+      }, 8000);
+      fetchFrom('', rel, false, onBytes, outer.signal).then(function (buf) {
+        return ungzip(buf);
+      }).then(function (u) {
+        if (!done) { done = true; outer.abort(); res(u); }
+      }).catch(function (e) {
+        if (done) return;
+        mirrorRace(rel, onBytes, function (u) { if (!done) { done = true; res(u); } }, outer, function () { if (!done) rej(e); });
       });
-    })).then(function () {
-      assembleLegacy();
-      L.ready = true;
-      return L;
     });
   }
-  function assembleLegacy() {
-    const map = {
-      NC_RB: 'window.NC_RB', NC_RPM: 'window.NC_RPM', NC_M3D: 'window.NC_M3D',
-      NC_CC0: 'window.NC_CC0', NC_HDRI_ENV: 'window.NC_HDRI_ENV',
-      NC_PROPS: 'window.NC_PROPS', NC_TREE_TEX: 'window.NC_TREE_TEX',
-    };
-    for (const k in map) {
-      const v = window[k];
-      if (!v) continue;
-      byVar[k] = v;
-    }
+
+  function fetchJSONSmart(name) {
+    return new Promise(function (res, rej) {
+      let i = 0, done = false;
+      function next() {
+        if (i >= MIRRORS.length) { if (!done) rej(new Error('fetch ' + name + ' failed')); return; }
+        fetchFrom(MIRRORS[i++], binDir + name, true, null).then(function (j) { if (!done) { done = true; res(j); } }).catch(next);
+      }
+      next();
+    });
   }
-  function legacyBuf(varName, key) {
-    const v = getPath(byVar[varName] || window[varName], key ? key.split('/') : []);
-    if (typeof v !== 'string') return v || null;
-    if (v.indexOf('data:') === 0) return b64ToBuf(v.split(',', 1)[1]);
-    return b64ToBuf(v);
+
+  function fetchPkgs(tier, onProgress) {
+    const pkgs = L.manifest.pkgs || {};
+    const names = Object.keys(pkgs).filter(function (p) { return (pkgs[p].tier || 0) === tier && !L.buffers[p]; });
+    L.totalBytes = 0;
+    for (const n of names) L.totalBytes += pkgs[n].bytes;
+    L.loadedBytes = 0; L._pkgLoaded = {};
+    if (onProgress) L.onProgress = onProgress;
+    let finishedCount = 0;
+    const report = function () {
+      if (L.onProgress && L.totalBytes) L.onProgress(Math.min(1, (finishedCount / Math.max(1, names.length)) * 0.4 + (L.loadedBytes / L.totalBytes) * 0.6));
+    };
+    return Promise.all(names.map(function (pkg) {
+      return loadPkgSmart(pkgs[pkg].file.split('/').pop(), pkgs[pkg].bytes, function (n) {
+        L._pkgLoaded[pkg] = (L._pkgLoaded[pkg] || 0) + n;
+        L.loadedBytes = 0;
+        for (const k in L._pkgLoaded) L.loadedBytes += L._pkgLoaded[k];
+        report();
+      }).then(function (buf) {
+        if (buf) L.buffers[pkg] = buf;
+        finishedCount++;
+        report();
+      });
+    }));
   }
 
   function assemble() {
-    // 组装为原 window.NC_* 结构：GLB 值为 ArrayBuffer，贴图/HDRI 值为 blob URL；未下载的条目跳过
     function buildObj(node, keys, varName) {
       if (!node || typeof node !== 'object') return null;
       if (node.off !== undefined) {
@@ -149,69 +167,63 @@
         return isUri ? getUri(varName, keys.join('/')) : getBuf(varName, keys.join('/'));
       }
       const out = {};
-      for (const k in node) {
-        const v = buildObj(node[k], keys.concat(k), varName);
-        if (v !== undefined && v !== null) out[k] = v;
-      }
+      for (const k in node) { const v = buildObj(node[k], keys.concat(k), varName); if (v !== undefined && v !== null) out[k] = v; }
       return out;
     }
     for (const varName in byVar) {
       const root = buildObj(byVar[varName], [], varName) || {};
       if (L.meta && L.meta[varName + '/anims']) root.anims = L.meta[varName + '/anims'];
-      // 保留已有 anims（避免组装覆盖）
-      if (!root.anims && window[varName] && window[varName].anims) root.anims = window[varName].anims;
+      else if (window[varName] && window[varName].anims) root.anims = window[varName].anims;
       window[varName] = root;
     }
   }
-  function fetchPkgs(tier, onProgress) {
-    const pkgs = L.manifest.pkgs || {};
-    const names = Object.keys(pkgs).filter(function (p) { return (pkgs[p].tier || 0) === tier && !L.buffers[p]; });
-    L.totalBytes = 0;
-    for (const n of names) L.totalBytes += pkgs[n].bytes;
-    L.loadedBytes = 0;
-    L._pkgLoaded = {};
-    if (onProgress) L.onProgress = onProgress;
-    return Promise.all(names.map(function (pkg) {
-      return fetchRetry(pkgs[pkg].file, 'bin', 3).then(function (buf) {
-        L.buffers[pkg] = buf;
-        L.emit(1);
-      });
-    }));
+
+  function loadLegacy(onProgress) {
+    L.legacy = true;
+    let done = 0;
+    return Promise.all(LEGACY.map(function (src) {
+      return loadScript(src).catch(function () {}).then(function () { done++; if (onProgress) onProgress(done / LEGACY.length); });
+    })).then(function () { assembleLegacy(); L.ready = true; return L; });
   }
+  function assembleLegacy() {
+    ['NC_RB', 'NC_RPM', 'NC_M3D', 'NC_CC0', 'NC_HDRI_ENV', 'NC_PROPS', 'NC_TREE_TEX'].forEach(function (k) { if (window[k]) byVar[k] = window[k]; });
+  }
+  function legacyBuf(varName, key) {
+    const v = getPath(byVar[varName] || window[varName], key ? key.split('/') : []);
+    if (typeof v !== 'string') return v || null;
+    if (v.indexOf('data:') === 0) return b64ToBuf(v.split(',', 1)[1]);
+    return b64ToBuf(v);
+  }
+  function loadFallback(onProgress) { return loadLegacy(onProgress); }
+
   function loadAll(onProgress) {
     if (L.ready) return Promise.resolve(L);
     L.onProgress = onProgress || null;
     if (location.protocol === 'file:' || typeof DecompressionStream === 'undefined') return loadLegacy(onProgress);
-    return Promise.all([fetchJSON(binDir + 'manifest.json'), fetchJSON(binDir + 'meta.json')])
+    return Promise.all([fetchJSONSmart('manifest.json'), fetchJSONSmart('meta.json')])
       .then(function (r) {
         L.manifest = r[0]; L.meta = r[1];
         const items = r[0].items || {};
-        for (const k in items) {
-          const it = items[k];
-          if (!byVar[it.var]) byVar[it.var] = {};
-          setPath(byVar[it.var], it.path, it);
-        }
+        for (const k in items) { const it = items[k]; if (!byVar[it.var]) byVar[it.var] = {}; setPath(byVar[it.var], it.path, it); }
         return fetchPkgs(0, onProgress);
       })
       .then(function () {
+        const need = ['m3d', 'cc0', 'props'];
+        for (const n of need) if (!L.buffers[n]) throw new Error('missing core pkg ' + n);
         assemble();
         L.ready = true;
         if (L.onProgress) L.onProgress(1);
         return L;
       });
   }
-  // 第二阶段：进游戏后后台拉取其余角色与 HDRI，就绪后回调 onRest
-  L.loadRest = function (onProgress) {
+  function loadRest(onProgress) {
     if (L.legacy || !L.manifest) { if (L.onRest) L.onRest(); return Promise.resolve(L); }
     if (L._restPromise) return L._restPromise;
     L._restPromise = fetchPkgs(1, onProgress).then(function () {
-      assemble();
-      L.restDone = true;
-      if (L.onRest) L.onRest();
-      return L;
-    }).catch(function (e) { console.warn('rest packages failed', e); return L; });
+      assemble(); L.restDone = true; if (L.onRest) L.onRest(); return L;
+    }).catch(function (e) { console.warn('rest packages failed', e); L.restDone = true; if (L.onRest) L.onRest(); return L; });
     return L._restPromise;
-  };
+  }
 
   function findItem(varName, key) {
     if (L.legacy) return null;
@@ -222,13 +234,13 @@
     if (L.legacy) return legacyBuf(varName, key);
     const it = findItem(varName, key);
     if (!it) return null;
-    const cacheKey = varName + '/' + (key || '');
+    const ck = varName + '/' + (key || '');
     if (!L._bufCache) L._bufCache = {};
-    if (L._bufCache[cacheKey]) return L._bufCache[cacheKey];
+    if (L._bufCache[ck]) return L._bufCache[ck];
     const src = L.buffers[it.pkg];
     if (!src) return null;
     const out = src.slice(it.off, it.off + it.len);
-    L._bufCache[cacheKey] = out;
+    L._bufCache[ck] = out;
     return out;
   }
   function getUri(varName, key) {
@@ -240,12 +252,12 @@
     }
     const it = findItem(varName, key);
     if (!it) return null;
-    const cacheKey = varName + '/' + (key || '');
-    if (L.uris[cacheKey]) return L.uris[cacheKey];
+    const ck = varName + '/' + (key || '');
+    if (L.uris[ck]) return L.uris[ck];
     const buf = getBuf(varName, key);
     if (!buf) return null;
     const uri = bufToUri(buf, it.mime && it.mime.indexOf('image/') === 0 ? it.mime : 'application/octet-stream');
-    L.uris[cacheKey] = uri;
+    L.uris[ck] = uri;
     return uri;
   }
 })(window.NC = window.NC || {});

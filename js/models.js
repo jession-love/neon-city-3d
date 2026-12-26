@@ -1003,7 +1003,8 @@
     if (type === 'moto') return makeMoto(color);
     if (type === 'tank') return makeTank(color);
     if (type === 'apc') return makeApc(color);
-    const S = NC.CAR_SPECS[type] || NC.CAR_SPECS.sedan;
+    let S = NC.CAR_SPECS[type] || NC.CAR_SPECS.sedan;
+    if (!S.body) S = NC.CAR_SPECS.sedan; // 精模未就绪时用车体型兜底，避免初始化崩溃
     const b = S.body, hz = S.l / 2, W = S.w;
     const g = new THREE.Group();
     const isTaxi = !!S.taxi, isPolice = !!S.police, isSport = !!S.spoiler, isSUV = type === 'suv';

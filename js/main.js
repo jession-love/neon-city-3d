@@ -3913,7 +3913,7 @@
   const _lt = { t0: performance.now() }; window.__NC_LOAD_T = _lt;
   function loadStep(p) { const l = $('loading'); if (l) l.textContent = '正在加载长沙城市数据 / 人物 / 街景模型… ' + Math.round(p * 100) + '%'; }
   function refreshStep() { loadStep(dlP * 0.35 + (cp * 0.7 + pp * 0.3) * 0.65); }
-  const loaderJob = NC.Loader ? NC.Loader.load(function (v) { dlP = v; loadStep(dlP * 0.35); }).catch(function (e) { console.warn('binary loader failed', e); dlP = 1; }) : Promise.resolve();
+  const loaderJob = NC.Loader ? NC.Loader.load(function (v) { dlP = v; loadStep(dlP * 0.35); }).catch(function (e) { console.warn('binary loader failed, fallback to inline packages', e); dlP = 0.05; return NC.Loader.loadFallback(function (v) { dlP = v; loadStep(v * 0.35); }); }) : Promise.resolve();
   loaderJob.then(function () {
     _lt.dl = Math.round(performance.now() - _lt.t0);
     const cc0Job = NC.CC0 ? NC.CC0.load().catch(function (e) { console.warn('cc0 load failed', e); }) : Promise.resolve();
