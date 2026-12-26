@@ -355,6 +355,17 @@
       }
       return Promise.all(jobs).then(function () {
         S.ready = true;
+        // 后台包（法拉利/装饰道具）下载完成后补解析
+        if (NC.Loader && NC.Loader.loadRest) {
+          NC.Loader.loadRest().then(function () {
+            const rest = Object.keys(window.NC_M3D || {}).filter(function (k) { return !S.tpl[k] && window.NC_M3D[k]; });
+            Promise.all(rest.map(function (k) {
+              return new Promise(function (res) {
+                loader.parse(b64buf(window.NC_M3D[k]), '', function (g) { S.tpl[k] = g.scene; res(true); }, function () { res(false); });
+              });
+            }));
+          });
+        }
         return S;
       });
     },

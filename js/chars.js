@@ -329,19 +329,33 @@
           console.warn('chars asset failed', job[0], e); done++;
           if (onProgress) onProgress(done / Math.max(1, core.length));
         });
-      })).then(function () { Chars.ready = true; Chars.preload(); return Chars; });
+      })).then(function () {
+        Chars._scheduled = {};
+        for (const k in Chars._glb) Chars._scheduled[k] = 1;
+        Chars.ready = true; Chars.preload(); return Chars;
+      });
     },
+    _scheduled: {},
     preload: function () {
-      if (Chars._preloading || !Chars._pending.length) return;
+      if (Chars._preloading) return;
       Chars._preloading = true;
+      function scheduleNew() {
+        const cr = (window.NC_RB && window.NC_RB.chars) || {}, rr = (window.NC_RPM && window.NC_RPM.chars) || {};
+        for (const k in cr) if (!Chars._scheduled[k]) { Chars._scheduled[k] = 1; Chars._pending.push([k, cr[k]]); }
+        for (const k in rr) if (!Chars._scheduled[k]) { Chars._scheduled[k] = 1; Chars._pending.push([k, rr[k]]); }
+      }
       function step() {
-        if (!Chars._pending.length) { Chars._preloading = false; return; }
+        scheduleNew();
+        if (!Chars._pending.length) {
+          if (NC.Loader && !NC.Loader.legacy && !NC.Loader.restDone) { setTimeout(step, 1500); return; }
+          Chars._preloading = false; return;
+        }
         const job = Chars._pending.shift();
         parseGLB(b64buf(job[1])).then(function (g) { Chars._glb[job[0]] = g; })
           .catch(function (e) { console.warn('chars preload failed', job[0], e); })
           .then(function () { setTimeout(step, 45); });
       }
-      setTimeout(step, 400);
+      setTimeout(step, 500);
     },
 
     // 生成造型模板（克隆骨架 + 计算身高 + 用瞄准姿势预算持枪朝向）
