@@ -60,6 +60,7 @@
 
   // ============================================================ 初始化
   function init() {
+    if (window.__NC_LOAD_T) window.__NC_LOAD_T.init0 = Math.round(performance.now() - window.__NC_LOAD_T.t0);
     const canvas = $('game');
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -167,13 +168,10 @@
       pmrem.dispose();
     } catch (e) {}
     // 建模四期：CC0 实拍城市 HDRI（Poly Haven Shanghai Riverside）生成 PMREM 环境反射，用于玻璃幕墙/车漆/水面
-    if (window.NC_HDRI_ENV && THREE.RGBELoader) {
+    const hdrUrl = NC.Loader ? NC.Loader.uri('NC_HDRI_ENV') : null;
+    if (hdrUrl && THREE.RGBELoader) {
       try {
-        const bin = atob(window.NC_HDRI_ENV), u8 = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-        const url = URL.createObjectURL(new Blob([u8], { type: 'application/octet-stream' }));
-        new THREE.RGBELoader().setDataType(THREE.FloatType).load(url, function (tex) {
-          URL.revokeObjectURL(url);
+        new THREE.RGBELoader().setDataType(THREE.FloatType).load(hdrUrl, function (tex) {
           try {
             // 清洗超亮像素（>600 或 Inf/NaN）防止 HalfFloat 溢出产生 Inf/NaN，进而通过泛光模糊扩散成黑色斑块
             const td = tex.image && tex.image.data;
@@ -229,6 +227,7 @@
     // 世界
     NC.initTextures();
     NC.buildWorld(scene);
+    if (window.__NC_LOAD_T) window.__NC_LOAD_T.world = Math.round(performance.now() - window.__NC_LOAD_T.t0);
     if (NC.Env) NC.Env.attach({ renderer: renderer, scene: scene, camera: camera, sun: sun, hemi: hemi, sky: sky });
     NC.particles = new NC.Particles(scene, 760);
     if (NC.Skid) NC.Skid.init(scene);
@@ -247,6 +246,7 @@
     if (NC.GroundAO) { try { NC.GroundAO.build(scene, W()); } catch (e) { console.warn('groundao init failed', e); } }
     // 橘子洲烟花秀（粒子池）
     if (NC.Fireworks) { try { NC.Fireworks.init(scene); } catch (e) { console.warn('fireworks init failed', e); } }
+    if (window.__NC_LOAD_T) window.__NC_LOAD_T.decor = Math.round(performance.now() - window.__NC_LOAD_T.t0);
 
     // 枪口闪光灯（开火瞬间照亮周围）
     muzzleLight = new THREE.PointLight(0xffb45a, 0, 18, 2);
@@ -313,6 +313,7 @@
     addEventListener('resize', onResize);
 
     resetGame();
+    if (window.__NC_LOAD_T) window.__NC_LOAD_T.reset = Math.round(performance.now() - window.__NC_LOAD_T.t0);
     initJobs();
     initEvents();
     initEconomy();
@@ -3789,6 +3790,7 @@
     if (dt > 0.05) dt = 0.05;
     G.time += dt;
     if (NC.Env) NC.Env.update(dt);
+    if (NC.syncWindowRoom) NC.syncWindowRoom(NC.Env ? NC.Env.night : 0.8);
     if (NC.Fireworks) NC.Fireworks.update(dt);
     updateSignals();
     { const sp = W().spinners; for (let i = 0; i < sp.length; i++) sp[i].obj.rotation[sp[i].axis] += sp[i].speed * dt; }
@@ -3905,13 +3907,18 @@
     $('menu').classList.remove('hidden');
     requestAnimationFrame(frame);
   }
+  let dlP = 0, cp = 0, pp = 0;
+  const _lt = { t0: performance.now() }; window.__NC_LOAD_T = _lt;
   function loadStep(p) { const l = $('loading'); if (l) l.textContent = '正在加载长沙城市数据 / 人物 / 街景模型… ' + Math.round(p * 100) + '%'; }
-  const cc0Job = NC.CC0 ? NC.CC0.load().catch(function (e) { console.warn('cc0 load failed', e); }) : Promise.resolve();
-  if (NC.Chars) {
-    let cp = 0, pp = 0;
-    const jobs = [cc0Job, NC.Chars.init(function (v) { cp = v; loadStep(cp * 0.7 + pp * 0.3); }).catch(function (e) { console.warn('chars init failed', e); cp = 1; })];
-    if (NC.Props) jobs.push(NC.Props.init(function (v) { pp = v; loadStep(cp * 0.7 + pp * 0.3); }).catch(function (e) { console.warn('props init failed', e); pp = 1; }));
+  function refreshStep() { loadStep(dlP * 0.35 + (cp * 0.7 + pp * 0.3) * 0.65); }
+  const loaderJob = NC.Loader ? NC.Loader.load(function (v) { dlP = v; loadStep(dlP * 0.35); }).catch(function (e) { console.warn('binary loader failed', e); dlP = 1; }) : Promise.resolve();
+  loaderJob.then(function () {
+    _lt.dl = Math.round(performance.now() - _lt.t0);
+    const cc0Job = NC.CC0 ? NC.CC0.load().catch(function (e) { console.warn('cc0 load failed', e); }) : Promise.resolve();
+    if (!NC.Chars) return cc0Job;
+    const jobs = [cc0Job, NC.Chars.init(function (v) { cp = v; refreshStep(); }).catch(function (e) { console.warn('chars init failed', e); cp = 1; })];
+    if (NC.Props) jobs.push(NC.Props.init(function (v) { pp = v; refreshStep(); }).catch(function (e) { console.warn('props init failed', e); pp = 1; }));
     if (NC.Assets3D) jobs.push(NC.Assets3D.load().catch(function (e) { console.warn('assets3d init failed', e); }));
-    Promise.all(jobs).then(boot);
-  } else cc0Job.then(boot);
+    return Promise.all(jobs);
+  }).then(function () { _lt.parse = Math.round(performance.now() - _lt.t0); boot(); _lt.boot = Math.round(performance.now() - _lt.t0); });
 })(window.NC);

@@ -10,6 +10,8 @@
   if (typeof MeshoptDecoder !== 'undefined' && loader.setMeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
 
   function b64buf(s) {
+    if (s instanceof ArrayBuffer) return s;
+    if (ArrayBuffer.isView(s)) return s.buffer;
     const bin = atob(s), u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     return u.buffer;
@@ -304,25 +306,42 @@
   const Chars = NC.Chars = {
     ready: false, clips: new Map(), clipsRpm: new Map(), _glb: {}, _tpl: new Map(), _tplKeys: [], missing: [],
     MODELS: MODELS, POLICE: POLICE, SWAT: SWAT, CIV: CIV, OUTFITS: OUTFITS, PLAYER_DEFAULT: PLAYER_DEFAULT, RPM_MALES: RPM_MALES, RPM_FEMALES: RPM_FEMALES,
+    // 首屏只解析主角/剧情/首批路人与警察所需造型，其余后台分帧预取，避免几十个 GLB 阻塞进游戏
+    CORE: [PLAYER_DEFAULT, 'RPM_Male_02', 'RPM_Male_03', 'RPM_Female_01', 'Police_Male_01', 'Male_Adult_04'],
+    _pending: [], _preloading: false,
     init: function (onProgress) {
       const D = window.NC_RB || { chars: {}, anims: null };
       if (D.anims) buildClips(D.anims, Chars.clips);
       const R = window.NC_RPM || { chars: {}, anims: null };
       if (R.anims) buildClips(R.anims, Chars.clipsRpm);
-      const jobs = [];
-      for (const k in D.chars || {}) jobs.push([k, D.chars[k]]);
-      for (const k in R.chars || {}) jobs.push([k, R.chars[k]]);
+      const all = [];
+      for (const k in D.chars || {}) all.push([k, D.chars[k]]);
+      for (const k in R.chars || {}) all.push([k, R.chars[k]]);
+      Chars._pending = all.filter(function (j) { return Chars.CORE.indexOf(j[0]) < 0; });
+      const core = all.filter(function (j) { return Chars.CORE.indexOf(j[0]) >= 0; });
       let done = 0;
-      return Promise.all(jobs.map(function (job) {
+      return Promise.all(core.map(function (job) {
         return parseGLB(b64buf(job[1])).then(function (g) {
           Chars._glb[job[0]] = g;
           done++;
-          if (onProgress) onProgress(done / jobs.length);
+          if (onProgress) onProgress(done / Math.max(1, core.length));
         }).catch(function (e) {
           console.warn('chars asset failed', job[0], e); done++;
-          if (onProgress) onProgress(done / jobs.length);
+          if (onProgress) onProgress(done / Math.max(1, core.length));
         });
-      })).then(function () { Chars.ready = true; return Chars; });
+      })).then(function () { Chars.ready = true; Chars.preload(); return Chars; });
+    },
+    preload: function () {
+      if (Chars._preloading || !Chars._pending.length) return;
+      Chars._preloading = true;
+      function step() {
+        if (!Chars._pending.length) { Chars._preloading = false; return; }
+        const job = Chars._pending.shift();
+        parseGLB(b64buf(job[1])).then(function (g) { Chars._glb[job[0]] = g; })
+          .catch(function (e) { console.warn('chars preload failed', job[0], e); })
+          .then(function () { setTimeout(step, 45); });
+      }
+      setTimeout(step, 400);
     },
 
     // 生成造型模板（克隆骨架 + 计算身高 + 用瞄准姿势预算持枪朝向）
@@ -330,9 +349,14 @@
       let tpl = Chars._tpl.get(id);
       if (tpl) return tpl;
       const baseId = (MODELS[id] && MODELS[id].base) || id;
-      const g = Chars._glb[baseId];
-      if (!g) { Chars.missing.push(id); return null; }
       const sk = skelOf(id), BN = BONES[sk], clips = sk === 'rpm' ? Chars.clipsRpm : Chars.clips;
+      let g = Chars._glb[baseId];
+      if (!g) {
+        // 后台预取尚未完成时，用同骨架已载入角色兜底，避免首屏出现空角色
+        const fb = sk === 'rpm' ? PLAYER_DEFAULT : 'Male_Adult_04';
+        g = Chars._glb[fb] || Chars._glb[PLAYER_DEFAULT];
+        if (!g) { Chars.missing.push(id); return null; }
+      }
       const root = THREE.SkeletonUtils.clone(g.scene);
       const M = MODELS[id] || {};
       if (M.tint !== undefined) {

@@ -3,6 +3,8 @@
   'use strict';
   const loader = new THREE.GLTFLoader();
   function b64buf(s) {
+    if (s instanceof ArrayBuffer) return s;
+    if (ArrayBuffer.isView(s)) return s.buffer;
     const bin = atob(s), u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     return u.buffer;
