@@ -146,6 +146,7 @@
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
   const Q_GUN_LEVEL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const _wHandQ = new THREE.Quaternion(), _wRootQ = new THREE.Quaternion(), _wMountQ = new THREE.Quaternion(), _wFingerQ = new THREE.Quaternion();
+  const _wFootV = new THREE.Vector3();
   const _AX_X = new THREE.Vector3(1, 0, 0), _AX_Z = new THREE.Vector3(0, 0, 1);
   // 握持手指弯曲量（弧度，按指节 1/2/3）：手枪单手握 / 长枪双手握 / 空手拳
   const GRIP = {
@@ -410,6 +411,7 @@
         mountQ: tpl.mountQ, mountQR: tpl.mountQR || tpl.mountQ,
         gun: null, gunKind: null, gunMount: null,
         gripMode: null, gripW: 0, _gripOn: false, lean: 0, leanW: 0,
+        ik: true, ikY: 0, _footL: bones.get('LeftFoot') || bones.get('Bip01_L_Foot'), _footR: bones.get('RightFoot') || bones.get('Bip01_R_Foot'),
         // 握持姿势：'pistol' 单手握枪 / 'long' 双手长枪 / 'fist' 握拳 / null 放松
         setGrip: function (m) { this.gripMode = m || null; },
         // 躯干前倾（弧度，奔跑时使用；平滑过渡）
@@ -492,6 +494,18 @@
               _wFingerQ.setFromAxisAngle(tpl.leanAxis, this.leanW * tpl.leanSign);
               spineBone.quaternion.multiply(_wFingerQ);
             }
+          }
+          // 脚底 IK 锁地：取双脚最低点，平滑补偿骨盆高度，消除步态中的轻微陷地 / 悬空（跳跃 / 滑铲时关闭）
+          if (this.ik && this._footL && this._footR && dt > 0) {
+            holder.updateMatrixWorld(true);
+            const yl = this._footL.getWorldPosition(_wFootV).y;
+            const yr = this._footR.getWorldPosition(_wFootV).y;
+            const minF = Math.min(yl, yr) - holder.position.y;
+            const corr = Math.max(-0.11, Math.min(0.11, -minF / sc));
+            this.ikY += (corr - this.ikY) * Math.min(1, dt * 9);
+            root.position.y = -tpl.minY + this.ikY;
+          } else if (!this.ik && this.ikY !== 0) {
+            this.ikY = 0; root.position.y = -tpl.minY;
           }
           // 定格：一次性动作（如倒地）到达指定时间后停住，避免播放到末尾自带的“爬起来”片段
           if (current && current._holdAt && current.time >= current._holdAt) { current.time = current._holdAt; current.paused = true; }

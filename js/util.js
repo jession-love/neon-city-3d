@@ -118,6 +118,7 @@ window.NC = {};
   // ---------------- 音频（WebAudio 现场合成，无外部素材） ----------------
   NC.audio = (function () {
     let ctx = null, master = null, engine = null, sirenOsc = null, sirenGain = null, sirenPhase = 0, noiseBuffer = null, radioRt = 0, radioStep = 0;
+    let ambSrc = null, ambFlt = null, ambGain = null, ambZone = '';
     function makeNoise(dur) {
       const len = Math.floor(ctx.sampleRate * dur);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -165,6 +166,12 @@ window.NC = {};
           ctx = new AC();
           master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
           noiseBuffer = makeNoise(1.4);
+          // 分区环境音底噪（江边风声 / 商业街人车 / 室内空调低鸣），淡入淡出切换
+          ambSrc = ctx.createBufferSource(); ambSrc.buffer = noiseBuffer; ambSrc.loop = true;
+          ambFlt = ctx.createBiquadFilter(); ambFlt.type = 'lowpass'; ambFlt.frequency.value = 300;
+          ambGain = ctx.createGain(); ambGain.gain.value = 0;
+          ambSrc.connect(ambFlt); ambFlt.connect(ambGain); ambGain.connect(master);
+          ambSrc.start();
         } catch (e) { ctx = null; }
       },
       resume() { if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} } },
@@ -209,13 +216,34 @@ window.NC = {};
           sirenOsc.frequency.setTargetAtTime(sirenOsc.frequency.value > 800 ? 640 : 930, t, 0.02);
         }
       },
-      shot(v, pitch) {
-        v = v || 1; pitch = pitch || 1;
+      // 分区环境音：river 江风 / street 街市 / indoor 室内 / night 夜色
+      ambient(zone) {
+        if (!ctx || !ambGain || zone === ambZone) return;
+        ambZone = zone;
+        const cfg = {
+          river: { f: 260, g: 0.045, type: 'lowpass' },
+          street: { f: 780, g: 0.032, type: 'bandpass' },
+          indoor: { f: 150, g: 0.022, type: 'lowpass' },
+          night: { f: 420, g: 0.018, type: 'lowpass' },
+        }[zone] || { f: 300, g: 0.018, type: 'lowpass' };
+        ambFlt.type = cfg.type;
+        const t = ctx.currentTime;
+        ambFlt.frequency.setTargetAtTime(cfg.f, t, 0.35);
+        ambGain.gain.setTargetAtTime(cfg.g, t, 0.35);
+      },
+      shot(v, pitch, rev) {
+        v = v || 1; pitch = pitch || 1; rev = rev || 0;
         noise(0.045, 0.5 * v, 5600 * pitch, 1400, 'bandpass');
         noise(0.17, 0.46 * v, 2400 * pitch, 240, 'lowpass');
         tone(170 * pitch, 0.1, 0.38 * v, 'triangle', 48);
         tone(72 * pitch, 0.2, 0.24 * v, 'sine', 34, 0.008);
         noise(0.32, 0.09 * v, 900, 160, 'lowpass', 0.05);
+        // 室内 / 高楼间枪声混响（多级延迟反射）
+        if (rev > 0.01) {
+          noise(0.22, 0.16 * v * rev, 2200, 320, 'lowpass', 0.06);
+          noise(0.3, 0.09 * v * rev, 1400, 200, 'lowpass', 0.15);
+          tone(120 * pitch, 0.22, 0.08 * v * rev, 'sine', 55, 0.08);
+        }
       },
       empty() { tone(1500, 0.03, 0.12, 'square', 900); noise(0.03, 0.12, 3400, 1600, 'highpass'); },
       reload(dur) {
@@ -252,12 +280,15 @@ window.NC = {};
         radioRt -= dt;
         if (radioRt > 0) return;
         radioRt = 0.235;
-        const st = (idx - 1) % 3;
+        const st = (idx - 1) % 6;
         const s = radioStep % 16; radioStep++;
-        const scales = [[0, 3, 5, 7, 10], [0, 2, 3, 7, 8], [0, 2, 4, 7, 9]];
-        const roots = [110, 98, 116.54];
+        const scales = [[0, 3, 5, 7, 10], [0, 2, 3, 7, 8], [0, 2, 4, 7, 9], [0, 2, 5, 7, 9], [0, 3, 7, 10, 12], [0, 4, 7, 9, 11]];
+        const roots = [110, 98, 116.54, 82.4, 130.81, 92.5];
         const sc = scales[st], root = roots[st];
-        const bassSteps = st === 0 ? [0, -1, 0, -1, 3, -1, 0, 4] : st === 1 ? [0, 0, 2, 2, 3, 3, 4, 4] : [0, -1, 0, 2, 4, 2, 3, 0];
+        const bassSteps = [
+          [0, -1, 0, -1, 3, -1, 0, 4], [0, 0, 2, 2, 3, 3, 4, 4], [0, -1, 0, 2, 4, 2, 3, 0],
+          [0, -1, 2, -1, 0, 3, -1, 2], [0, 2, -1, 4, -1, 3, 2, -1], [0, -1, 0, -1, 2, -1, 3, -1],
+        ][st];
         const b = bassSteps[s % 8];
         if (b >= 0) tone(root * Math.pow(2, sc[b % sc.length] / 12), 0.22, 0.085, 'triangle');
         if (s % 4 === 0) tone(118, 0.1, 0.085, 'sine', 44);

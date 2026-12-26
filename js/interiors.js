@@ -764,6 +764,27 @@
     }
     const g = new THREE.Group(); g.position.set(cx, 0, cz); g.visible = false; scene.add(g);
     const res = venue.build(g, venue, W);
+    // 室内可交互物：自动售货机 / 壁挂电视 / 点唱机（靠近按 E 互动）
+    const props = [], solids = res.solids || [];
+    function addProp(kind, x, z, w, h, d, col, glow) {
+      const grp = new THREE.Group(); grp.position.set(x, 0, z);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), std(col, 0.42, 0.22));
+      body.position.y = h / 2; grp.add(body);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.78, h * 0.58),
+        emis((glow >> 16 & 255) / 255, (glow >> 8 & 255) / 255, (glow & 255) / 255));
+      face.position.set(0, h * 0.6, -d / 2 - 0.008); face.rotation.y = Math.PI; grp.add(face);
+      g.add(grp);
+      solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+      props.push({ kind: kind, x: x, z: z, r: 2.1, mesh: grp, screen: face });
+    }
+    addProp('vending', RX - 1.05, RZ - 4.1, 0.95, 2.05, 0.65, 0x1e4b7a, 0x4fd8ff);
+    addProp('jukebox', -RX + 1.05, RZ - 4.1, 0.92, 1.85, 0.62, 0x6b2438, 0xff9a52);
+    // 壁挂电视（不占地面空间）
+    const tvGrp = new THREE.Group(); tvGrp.position.set(0, 2.05, -RZ + 0.18);
+    tvGrp.add(new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.92, 0.1), std(0x14161c, 0.3, 0.35)));
+    const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.74), emis(0.35, 0.65, 0.9));
+    tvScreen.position.z = 0.058; tvGrp.add(tvScreen); g.add(tvGrp);
+    props.push({ kind: 'tv', x: 0, z: -RZ + 1.4, r: 2.2, mesh: tvGrp, screen: tvScreen });
     // 室内补光（作为单元子节点，仅当该室内单元可见时参与渲染）
     const Ls = res.lights || [[-4, 2.95, -1], [4, 2.95, 2]];
     for (let li = 0; li < Ls.length; li++) {
@@ -780,7 +801,7 @@
     return {
       id: idx, kind: venue.kind, name: venue.name, short: venue.short, color: venue.color, css: venue.css,
       cx: cx, cz: cz, RX: RX, RZ: RZ, H: H, group: g,
-      solids: res.solids || [], counter: res.counter || null, lights: res.lights || [[-4, 2.95, -1], [4, 2.95, 2]],
+      solids: solids, props: props, counter: res.counter || null, lights: res.lights || [[-4, 2.95, -1], [4, 2.95, 2]],
       lightCol: venue.lightCol || 0xfff0d8,
       shop: venue.shop || null,
       entry: { x: cx, z: cz + RZ - 2.4, yaw: Math.PI },
@@ -832,6 +853,20 @@
       const S = cell.solids;
       for (let i = 0; i < S.length; i++) { const b = S[i]; if (lx > b.x0 && lx < b.x1 && lz > b.z0 && lz < b.z1) return true; }
       return false;
+    },
+    // 电视 / 售货机屏幕闪烁与频道轮换
+    tick: function (time) {
+      const cells = NC.Interiors.cells;
+      if (!cells) return;
+      const ch = Math.floor(time / 7) % 4;
+      const cols = [[0.35, 0.65, 0.9], [0.9, 0.42, 0.35], [0.35, 0.85, 0.55], [0.85, 0.75, 0.35]];
+      const c = cols[ch], flick = 0.88 + 0.12 * Math.sin(time * 5.3);
+      for (const cell of cells) {
+        for (const p of cell.props || []) {
+          if (p.kind === 'tv') p.screen.material.color.setRGB(c[0] * flick, c[1] * flick, c[2] * flick);
+          else if (p.kind === 'vending') p.screen.material.color.setRGB(0.28 + 0.08 * Math.sin(time * 2.4), 0.82, 1.0);
+        }
+      }
     },
     // 室内平面图（小地图）
     drawPlan: function (ctx, S, cell, px, pz, camYaw) {

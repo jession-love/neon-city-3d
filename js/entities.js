@@ -3,6 +3,8 @@
   'use strict';
 
   // ======================= 车辆 =======================
+  // 夜间车灯体积光（共享几何与材质，按距离动态开关）
+  let BEAM_GEO = null, BEAM_MAT = null;
   class Vehicle {
     constructor(type, color, x, z, angle, opts) {
       opts = opts || {};
@@ -26,6 +28,20 @@
       this.hitFlash = 0;
       this.pitch = 0; this.roll = 0; this.leanZ = 0; this.accelS = 0; this.skidT = 0;
       this.sync(0);
+    }
+
+    setBeams(on) {
+      if (!this._beams && on) {
+        if (!BEAM_GEO) {
+          BEAM_GEO = new THREE.ConeGeometry(1.6, 11, 12, 1, true);
+          BEAM_GEO.rotateX(-Math.PI / 2); BEAM_GEO.translate(0, 0, 5.5);
+          BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+        }
+        const g = new THREE.Group(), hx = (this.spec.w || 1.9) * 0.34, hz = (this.spec.l || 4.4) * 0.48;
+        for (const sx of [-1, 1]) { const c = new THREE.Mesh(BEAM_GEO, BEAM_MAT); c.position.set(sx * hx, 0.62, hz); g.add(c); }
+        this.mesh.add(g); this._beams = g;
+      }
+      if (this._beams) this._beams.visible = !!on;
     }
 
     sync(dt) {

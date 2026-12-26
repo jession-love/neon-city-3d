@@ -31,7 +31,7 @@
     { cars: 3, fire: [0.5, 0.8], spread: 0.075, dmg: 10, swat: 0.9, copHp: 120, heli: true, army: true },
   ];
   function wantedCfg() { return WANTED_CFG[Math.max(1, Math.min(WANTED_MAX, G.wanted))] || WANTED_CFG[1]; }
-  const RADIO_NAMES = ['关闭', 'FM 98.6 星城交通广播', 'FM 101.7 长沙音乐台', 'FM 90.1 湘江之声'];
+  const RADIO_NAMES = ['关闭', 'FM 98.6 星城交通广播', 'FM 101.7 长沙音乐台', 'FM 90.1 湘江之声', 'FM 106.1 橘子洲夜话', 'FM 94.2 星城说唱', 'FM 103.5 深夜电波'];
   const PLAYER_CFG = { model: 'RPM_Male_02', skin: '#d9a273', shirt: '#0b8f86', sleeve: '#0b8f86', longSleeve: true, tee: '#e8e5dc', pants: '#20283f', shoes: '#e9e9ea', hair: '#1c1310', gun: false };
 
   const G = NC.game = {
@@ -232,6 +232,8 @@
     if (NC.Props && NC.Props.ready) { try { NC.Props.place(scene, W()); } catch (e) { console.warn('props place failed', e); } }
     // 可进入建筑：街边入口门面 + 室内场景
     if (NC.Interiors) { try { NC.Interiors.init(scene, W()); } catch (e) { console.warn('interiors init failed', e); } }
+    NC.Camera.init({ G: G, player: player, cam: cam, I: I, camera: camera, insideCell: function () { return insideCell; }, camRay: camRay });
+    if (NC.StreetLife) NC.StreetLife.init({ G: G, NC: NC, notify: notify });
     // 湿路面平面镜面反射
     if (NC.Reflection) { try { NC.Reflection.attach(renderer, scene, camera, W()); } catch (e) { console.warn('reflection init failed', e); } }
     // 长沙真实主次干道路名路牌
@@ -992,6 +994,8 @@
       }
       if (insideCell && player.y > 2.55) { player.y = 2.55; if (player.vy > 0) player.vy = 0; }   // 室内天花板
     } else player.y = gh;
+    // 脚底 IK：地面行走时锁地，跳跃 / 滑铲 / 翻越 / 翻滚时关闭
+    if (player.ch) player.ch.ik = !(player.vy !== 0 || player.y > gh + 0.05 || (player.vaultT || 0) > 0 || (player.slideT || 0) > 0 || (player.rollT || 0) > 0);
     // 动画
     if (player.ch) playerAnimUpdate(moving, sprint);
     else NC.poseHuman(player.mesh, player.phase, moving ? 1 : 0, { aim: player.aiming, lean: sprint ? 0.17 : 0.04, run: sprint, long: player.weapon === 'smg' || player.weapon === 'shotgun' });
@@ -1287,7 +1291,7 @@
     if (muzzleLight) { muzzleLight.position.set(mx + dx * 0.3, my + 0.05, mz + dz * 0.3); muzzleLight.intensity = player.weapon === 'shotgun' ? 11 : player.weapon === 'smg' ? 5 : 7; }
     const rx = Math.cos(player.angle), rz = -Math.sin(player.angle);
     NC.particles.shell(mx - dx * 0.15, my, mz - dz * 0.15, rx, rz);
-    NC.audio.shot(wp.sfx, wp.pitch);
+    NC.audio.shot(wp.sfx, wp.pitch, insideCell ? 0.85 : 0.18);   // 室内 / 高楼间枪声混响
     player.fireT = wp.rate;
     player.bloom = Math.min(2.4, player.bloom + wp.bloomAdd);
     cam.kickP += wp.kick * 0.032; cam.kickY += NC.rand(-1, 1) * wp.kick * 0.012;
@@ -1455,7 +1459,7 @@
     const sp = 72;
     G.bullets.push({ x, y, z, vx: Math.sin(a) * sp, vy: (dy / d) * sp * 0.45, vz: Math.cos(a) * sp, life: 1.3, owner: 'cop', dmg: dmg || 7 });
     NC.particles.muzzle(x, y, z);
-    NC.audio.shot(0.55, 0.85);
+    NC.audio.shot(0.55, 0.85, insideCell ? 0.6 : 0.12);
   }
   G.copShoot = copShoot;
   // 军队火箭筒兵
@@ -1718,9 +1722,31 @@
     if (!silent) { NC.audio.ui(); notify('已离开 · ' + cell.short, '#9fe8ff'); }
     return true;
   }
+  function insideProp(cell) {
+    const lx = player.x - cell.cx, lz = player.z - cell.cz;
+    for (const p of cell.props || []) if (Math.hypot(lx - p.x, lz - p.z) < p.r) return p;
+    return null;
+  }
   function insideInteract(cell) {
     const lx = player.x - cell.cx, lz = player.z - cell.cz;
     if (lz > cell.RZ - 1.5 && Math.abs(lx) < 1.35) { exitInterior(); return; }
+    const prop = insideProp(cell);
+    if (prop) {
+      if (prop.kind === 'vending') {
+        if (player.money < 15) { notify('现金不足 · 饮料 $15', '#ffd166'); return; }
+        if (player.hp >= 100) { notify('体力已满，无需购买饮料', '#ffd166'); return; }
+        player.money -= 15; player.hp = Math.min(100, player.hp + 25);
+        NC.audio.ok(); notify('自动售货机 · 能量饮料 +25 HP（-$15）', '#7dffb2');
+      } else if (prop.kind === 'jukebox') {
+        G.radio = (G.radio + 1) % RADIO_NAMES.length;
+        if (G.radio === 0) G.radio = 1;
+        NC.audio.ok(); notify('点唱机 · 正在播放 ' + RADIO_NAMES[G.radio], '#9fe8ff');
+      } else if (prop.kind === 'tv') {
+        const news = ['湘江风光带夜景灯光秀今晚 20:00 开场', '五一商圈人流如织，注意行车安全', '梅溪湖艺术中心周末有免费展览', '橘子洲周末烟花预告：今晚 21:00'];
+        NC.audio.ui(); notify('店内电视 · ' + NC.pick(news), '#ffe08a');
+      }
+      return;
+    }
     const c = cell.counter;
     if (c && Math.hypot(lx - c.x, lz - c.z) < c.r) {
       if (cell.shop) openShop({ kind: cell.shop.kind, name: cell.shop.name });
@@ -2748,6 +2774,8 @@
       if (v.driver === 'traffic') updateTraffic(v, dt);
       else if (v.driver === 'police') updatePolice(v, dt);
       else if (v.driver === 'army') updateArmyVehicle(v, dt);
+      // 夜间车灯体积光（仅近处行驶车辆，共享几何避免开销）
+      if (v.setBeams) v.setBeams(!!(NC.Env && NC.Env.night > 0.45) && v.driver !== 'none' && Math.hypot(v.x - G.focusX(), v.z - G.focusZ()) < 95);
       if (v.removeMe && v.driver !== 'player') { removeVehicle(v); continue; }
       if (v.driver === 'police' && v.ai && v.ai.mode !== 'leave' && v.mesh.userData.lightBar) {
         v.sirenT += dt;
@@ -3087,179 +3115,11 @@
     return tmin;
   }
 
-  function computeCamPos() {
-    let tx, ty, tz, dist;
-    if (player.car && G.camMode === 1) {
-      // 引擎盖 / 第一人称视角：镜头固定在车头（摩托为头盔位），鼠标可环视
-      const c = player.car, S = c.spec || {}, moto = c.type === 'moto';
-      const fx = Math.sin(c.angle), fz = Math.cos(c.angle);
-      const off = moto ? 0.02 : (S.l || 4.4) * 0.17;
-      const hy = moto ? 1.42 : (c.type === 'suv' || c.type === 'van' || c.type === 'apc' || c.type === 'tank' || c.type === 'truck') ? 1.58 : 1.22;
-      const px = c.x + fx * off, pz = c.z + fz * off, py = hy + (c.pitch || 0) * 0.5;
-      const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-      const lx = Math.sin(cam.yaw) * cp, ly = -sp + 0.06, lz = Math.cos(cam.yaw) * cp;
-      return { x: px, y: py, z: pz, tx: px + lx * 20, ty: py + ly * 20, tz: pz + lz * 20 };
-    }
-    if (player.car) {
-      const c = player.car;
-      tx = c.x; ty = 2.0; tz = c.z;
-      dist = 9.8 + Math.min(2.4, Math.abs(c.speed) * 0.035);
-    } else {
-      // 越肩镜头：视点向右侧偏移，主角位于画面左下方，准星不被身体遮挡
-      const cp0 = Math.cos(cam.pitch), fx0 = Math.sin(cam.yaw), fz0 = Math.cos(cam.yaw);
-      const sh = player.aiming ? (player.inCover ? 0.52 : 0.66) : 0.42;
-      tx = player.x - fz0 * sh;
-      ty = player.y + (player.slideT > 0 ? 0.95 : player.vaultT > 0 ? 1.7 : player.landT > 0 ? 1.3 : 1.5);
-      tz = player.z + fx0 * sh;
-      dist = player.aiming ? (player.inCover ? 3.3 : 4.0) : 5.7;
-    }
-    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
-    let dx = tx - fx * cp * dist, dy = ty + sp * dist + 0.3, dz = tz - fz * cp * dist;
-    const hit = camRay(tx, ty, tz, dx, dy, dz);
-    if (hit < 1) {
-      const k = Math.max(0.05, hit - 0.04);
-      dx = tx + (dx - tx) * k; dy = ty + (dy - ty) * k; dz = tz + (dz - tz) * k;
-    }
-    if (dy < 0.55) dy = 0.55;
-    if (insideCell) {
-      // 室内：把相机沿视线收进房间盒内（墙 / 天花板 / 地面）
-      const c = insideCell, x0 = c.cx - c.RX + 0.4, x1 = c.cx + c.RX - 0.4, z0 = c.cz - c.RZ + 0.4, z1 = c.cz + c.RZ + 1.5, y0 = 0.5, y1 = c.H - 0.3;
-      const ddx = dx - tx, ddy = dy - ty, ddz = dz - tz;
-      let t = 1;
-      if (ddx > 1e-6) t = Math.min(t, (x1 - tx) / ddx); else if (ddx < -1e-6) t = Math.min(t, (x0 - tx) / ddx);
-      if (ddy > 1e-6) t = Math.min(t, (y1 - ty) / ddy); else if (ddy < -1e-6) t = Math.min(t, (y0 - ty) / ddy);
-      if (ddz > 1e-6) t = Math.min(t, (z1 - tz) / ddz); else if (ddz < -1e-6) t = Math.min(t, (z0 - tz) / ddz);
-      t = Math.max(0.05, t - 0.02);
-      if (t < 1) { dx = tx + ddx * t; dy = ty + ddy * t; dz = tz + ddz * t; }
-      dy = NC.clamp(dy, y0, y1);
-    }
-    return { x: dx, y: dy, z: dz, tx, ty, tz };
-  }
-  function snapCamera() {
-    const p = computeCamPos();
-    cam.x = p.x; cam.y = p.y; cam.z = p.z;
-    cam.dist = Math.hypot(p.x - p.tx, p.y - p.ty, p.z - p.tz);
-    camera.position.set(cam.x, cam.y, cam.z);
-    camera.lookAt(p.tx, p.ty, p.tz);
-  }
-
-  // 非锁定模式的边缘转向曲线：小死区 + 1.3 次幂（小幅移动就有响应，越靠边转得越快）
-  function edgeSteer(v) {
-    const dz = 0.07, a = Math.abs(v);
-    if (a <= dz) return 0;
-    const k = Math.pow((a - dz) / (1 - dz), 1.3);
-    return v < 0 ? -k : k;
-  }
-
-  function updateCamera(dt) {
-    if (G.freeCam) {
-      const f = G.freeCam;
-      camera.position.set(f.p[0], f.p[1], f.p[2]);
-      camera.lookAt(f.t[0], f.t[1], f.t[2]);
-      if (f.fov && camera.fov !== f.fov) { camera.fov = f.fov; camera.updateProjectionMatrix(); }
-      I.mouse.dx = 0; I.mouse.dy = 0;
-      return;
-    }
-    if (G.state === 'menu') {
-      if (G.menuYaw === undefined) G.menuYaw = -2.02;
-      G.menuYaw += dt * 0.028;
-      const cx = -330, cz = 130, R = 580;
-      camera.position.set(cx + Math.sin(G.menuYaw) * R, 190 + Math.sin(G.time * 0.16) * 8, cz + Math.cos(G.menuYaw) * R);
-      camera.lookAt(-250, 135, 30);
-      if (camera.fov !== 52) { camera.fov = 52; camera.updateProjectionMatrix(); }
-      I.mouse.dx = 0; I.mouse.dy = 0;
-      return;
-    }
-    // 瞄准 / 腰射分开灵敏度：举枪瞄准时按 aimSens 比例放慢，便于精确跟枪
-    const sens = 0.0034 * (G.sens || 1) * (!player.car && player.aiming ? (G.aimSens || 0.75) : 1);
-    const sensE = 1 + ((G.sens || 1) - 1) * 0.7;   // 边缘转向随灵敏度同步调整（幅度略缓）
-    if (player.car) {
-      const c = player.car;
-      let steer = 0;
-      if (I.mouse.locked) {
-        if (Math.abs(I.mouse.dx) > 0.1) { cam.yaw -= I.mouse.dx * sens * 1.15; cam.manualT = 2.0; }
-      } else {
-        if (I.mouse.has) {
-          if (Math.abs(I.mouse.dx) > 0.1) { cam.yaw -= I.mouse.dx * sens * 0.9; cam.manualT = 2.0; }
-          steer = edgeSteer((I.mouse.cx / Math.max(1, window.innerWidth)) * 2 - 1);
-        }
-        if (Math.abs(steer) > 0.02) { cam.yaw -= steer * 2.6 * sensE * dt; cam.manualT = 0.45; }
-      }
-      cam.manualT = Math.max(0, cam.manualT - dt);
-      if (cam.manualT <= 0) cam.yaw = NC.angleTo(cam.yaw, c.angle, dt * 1.6);
-      cam.pitch = NC.lerp(cam.pitch, 0.19, Math.min(1, dt * 1.6));
-    } else if (!(G.panelOpen || G.wheelOpen || G.phoneOpen)) {
-      if (I.mouse.locked) {
-        cam.yaw -= I.mouse.dx * sens;
-        cam.pitch = NC.clamp(cam.pitch + I.mouse.dy * sens, -0.32, 1.02);
-      } else if (I.mouse.has) {
-        // 非指针锁定（内嵌预览 / 无法锁定鼠标）：相对位移即时转向 + 鼠标偏离画面中心持续转向（双通道，跟手）
-        cam.yaw -= I.mouse.dx * sens * 0.9;
-        cam.pitch = NC.clamp(cam.pitch + I.mouse.dy * sens * 0.9, -0.32, 1.02);
-        const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
-        const ax = edgeSteer((I.mouse.cx / w) * 2 - 1), ay = edgeSteer((I.mouse.cy / h) * 2 - 1);
-        cam.yaw -= ax * 4.6 * sensE * dt;
-        cam.pitch = NC.clamp(cam.pitch + ay * 2.4 * sensE * dt, -0.32, 1.02);
-      }
-    }
-    I.mouse.dx = 0; I.mouse.dy = 0;
-    const p = computeCamPos();
-    if (player.car && G.camMode === 1) {
-      // 引擎盖视角：相机直接贴在车头，零延迟跟随
-      cam.x = p.x; cam.y = p.y; cam.z = p.z; cam.dist = 0;
-    } else {
-      // 视角旋转零延迟：相机始终在「目标点 + 当前朝向 × 距离」上，鼠标一动手就立刻转过去；
-      // 只对镜头距离做平滑（贴墙收近快、离开恢复慢），避免碰撞收放时镜头瞬移，也不会再拖慢转向
-      const odx = p.x - p.tx, ody = p.y - p.ty, odz = p.z - p.tz;
-      const dNow = Math.hypot(odx, ody, odz) || 0.001;
-      if (!(cam.dist > 0)) cam.dist = dNow;
-      // 镜头碰撞弹性：被墙体突然顶近时给一点轻微震感，收近后回弹更柔和
-      if (dNow < cam.dist - 0.55 && dt > 0) G.shake = Math.max(G.shake, 1.3);
-      if (Math.abs(cam.dist - dNow) < 0.004) cam.dist = dNow;
-      else cam.dist += (dNow - cam.dist) * (1 - Math.exp(-dt * (dNow < cam.dist ? 34 : 7)));
-      const ds = cam.dist / dNow;
-      cam.x = p.tx + odx * ds; cam.y = p.ty + ody * ds; cam.z = p.tz + odz * ds;
-      // 仅在距离平滑“外扩恢复”时相机可能越过遮挡，补一次射线检测（贴墙、拐角不穿模）
-      if (cam.dist > dNow + 0.004) {
-        const h2 = camRay(p.tx, p.ty, p.tz, cam.x, cam.y, cam.z);
-        if (h2 < 1) {
-          const kk = Math.max(0.05, h2 - 0.04);
-          cam.x = p.tx + (cam.x - p.tx) * kk; cam.y = p.ty + (cam.y - p.ty) * kk; cam.z = p.tz + (cam.z - p.tz) * kk;
-          cam.dist = Math.hypot(cam.x - p.tx, cam.y - p.ty, cam.z - p.tz);
-        }
-      }
-    }
-    if (cam.y < 0.55) cam.y = 0.55;
-    if (insideCell) {
-      cam.x = NC.clamp(cam.x, insideCell.cx - insideCell.RX + 0.35, insideCell.cx + insideCell.RX - 0.35);
-      cam.z = NC.clamp(cam.z, insideCell.cz - insideCell.RZ + 0.35, insideCell.cz + insideCell.RZ + 1.45);
-      cam.y = NC.clamp(cam.y, 0.5, insideCell.H - 0.25);
-    }
-    // 镜头贴得太近时隐藏主角，避免看到模型内部
-    const cd = Math.hypot(cam.x - p.tx, cam.y - p.ty, cam.z - p.tz);
-    G.camClose = cd < 1.05;
-    if (G.camClose && player.mesh) player.mesh.visible = false;
-    let sx = 0, sy = 0;
-    if (G.shake > 0.05) {
-      G.shake *= Math.pow(0.015, dt);
-      sx = (Math.random() - 0.5) * G.shake * 0.045; sy = (Math.random() - 0.5) * G.shake * 0.045;
-    } else G.shake = 0;
-    camera.position.set(cam.x + sx, cam.y + sy, cam.z + sx);
-    camera.lookAt(p.tx + sx * 0.4, p.ty + sy * 0.4, p.tz);
-    // 开火后坐力（视角上抬 + 随机水平偏移，指数回落）
-    if (cam.kickP !== 0 || cam.kickY !== 0) {
-      cam.kickP *= Math.exp(-dt * 7); cam.kickY *= Math.exp(-dt * 7);
-      if (Math.abs(cam.kickP) < 0.0004) cam.kickP = 0;
-      if (Math.abs(cam.kickY) < 0.0004) cam.kickY = 0;
-      camera.rotateX(cam.kickP); camera.rotateY(cam.kickY);
-    }
-    const targetFov = player.car
-      ? (G.camMode === 1 ? 66 + Math.min(14, Math.abs(player.car.speed) * 0.26) : 62 + Math.min(15, Math.abs(player.car.speed) * 0.3))
-      : (player.aiming ? 52 : (player.sprinting ? 68 : 62));
-    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
-    camera.updateProjectionMatrix();
-  }
+  // 相机子系统已拆至 js/camera.js（此处保留兼容入口）
+  function computeCamPos() { return NC.Camera.computeCamPos(); }
+  function snapCamera() { return NC.Camera.snapCamera(); }
+  function edgeSteer(v) { return NC.Camera.edgeSteer(v); }
+  function updateCamera(dt) { NC.Camera.updateCamera(dt); }
 
   function syncSun() {
     const fx = G.focusX(), fz = G.focusZ();
@@ -3588,27 +3448,9 @@
   }
 
   let envLabelCache = '';
-  // 雨天给路人同步雨伞，并按夜间 / 节假日氛围自动放烟花
-  let umbT = 0, fwT = 35;
-  function syncUmbrellas() {
-    const wet = NC.Env && NC.Env.S && NC.Env.S.cur && NC.Env.S.cur.wet > 0.4;
-    for (const p of G.peds) {
-      if (p.dead || !p.setUmbrella) continue;
-      const want = wet && p.umbWant && !p.isCop && !p.mil && !p.gang && !p.homie && !p.story;
-      p.setUmbrella(want);
-    }
-  }
-  function updateStreetLife(dt) {
-    umbT -= dt;
-    if (umbT <= 0) { umbT = 2.0; syncUmbrellas(); }
-    if (G.state === 'play' && NC.Env && NC.Env.night > 0.55 && NC.Fireworks) {
-      fwT -= dt;
-      if (fwT <= 0) {
-        fwT = 110 + Math.random() * 60;
-        if (NC.Fireworks.trigger(42, false)) notify('橘子洲夜空绽放烟花！', '#ffe08a');
-      }
-    }
-  }
+  // 街景生态子系统已拆至 js/streetlife.js（此处保留兼容入口）
+  function syncUmbrellas() { return NC.StreetLife.syncUmbrellas(); }
+  function updateStreetLife(dt) { return NC.StreetLife.update(dt); }
 
   function updateHud() {
     $('money').textContent = player.money.toLocaleString('en-US');
@@ -3627,7 +3469,9 @@
       const lx = player.x - insideCell.cx, lz = player.z - insideCell.cz, c = insideCell.counter;
       const nearExit = lz > insideCell.RZ - 1.5 && Math.abs(lx) < 1.35;
       const nearC = c && Math.hypot(lx - c.x, lz - c.z) < c.r;
-      $('modeTag').textContent = nearExit ? '按 E · 离开' : nearC ? '按 E · ' + (insideCell.shop ? '交易' : '互动') : '室内 · ' + insideCell.short;
+      const prop = nearExit ? null : insideProp(insideCell);
+      const propHint = prop ? (prop.kind === 'vending' ? '按 E · 售货机（-$15 回血）' : prop.kind === 'jukebox' ? '按 E · 点唱机换台' : '按 E · 看电视') : null;
+      $('modeTag').textContent = nearExit ? '按 E · 离开' : propHint || (nearC ? '按 E · ' + (insideCell.shop ? '交易' : '互动') : '室内 · ' + insideCell.short);
       $('speedNum').textContent = Math.round(player.speed * 3.6);
       $('carName').textContent = insideCell.name;
     } else {
@@ -3947,6 +3791,7 @@
     { const sp = W().spinners; for (let i = 0; i < sp.length; i++) sp[i].obj.rotation[sp[i].axis] += sp[i].speed * dt; }
 
     if (NC.Detail) NC.Detail.update(dt, player.x, player.z);
+    if (NC.Interiors && NC.Interiors.tick) NC.Interiors.tick(G.time);
     if (NC.Facade) NC.Facade.update(dt, player.x, player.z, camera);
     if (NC.CityLife) NC.CityLife.update(dt, player.x, player.z, camera);
     if (G.photoMode) { updatePhoto(dt); return; }
@@ -4028,7 +3873,13 @@
       }
     }
     NC.audio.siren(siren);
-    NC.audio.radio(dt, G.radio, !!player.car);
+    NC.audio.radio(dt, G.radio, !!player.car || !!insideCell);
+    // 分区环境音：室内 / 江边 / 商业街 / 夜色
+    if (NC.audio.ambient) {
+      const fz = G.focusZ(), fx = G.focusX();
+      const nearRiver = !insideCell && (NC.inWater(fx + 55, fz) || NC.inWater(fx - 55, fz));
+      NC.audio.ambient(insideCell ? 'indoor' : nearRiver ? 'river' : (NC.Env && NC.Env.night > 0.5 ? 'night' : 'street'));
+    }
 
     updateCamera(dt);
     syncSun();
