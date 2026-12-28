@@ -63,6 +63,7 @@
     });
     mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false; mesh.renderOrder = 2;
+    mesh.layers.set(2);
     scene.add(mesh);
     count = list.length;
     return mesh;

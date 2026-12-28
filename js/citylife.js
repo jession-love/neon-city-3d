@@ -216,6 +216,7 @@
         imT.instanceMatrix.needsUpdate = true; imL.instanceMatrix.needsUpdate = true;
         imT.castShadow = false; imT.receiveShadow = true; imL.castShadow = false; imL.receiveShadow = true;
         imT.frustumCulled = false; imL.frustumCulled = false;
+        imT.layers.set(2); imL.layers.set(2);
         c.group.add(imT, imL);
       }
       c.group.visible = false; scene.add(c.group);
@@ -346,6 +347,7 @@
         im.instanceMatrix.needsUpdate = true;
         if (im.instanceColor) im.instanceColor.needsUpdate = true;
         im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+        im.layers.set(2);
         grp.add(im);
       };
       mkInst(tableGeo, tableMat, tList, false);
@@ -375,6 +377,7 @@
         const im = new THREE.InstancedMesh(asset.geo, mat, c.items.length);
         c.items.forEach(function (it, i) { dummy.position.set(it.x, 0.06, it.z); dummy.rotation.set(0, it.ry, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); });
         im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+        im.layers.set(2);
         c.group.add(im); c.group.visible = false; scene.add(c.group);
         S.propCells.push(c);
       });
@@ -527,6 +530,7 @@
         });
         im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
         im.frustumCulled = false; im.castShadow = false; im.receiveShadow = key !== 'lampGlow';
+        im.layers.set(2);
         c.group.add(im); c.group.visible = false; scene.add(c.group);
         S.propCells.push(c);
       });

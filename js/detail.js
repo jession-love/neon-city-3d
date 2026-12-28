@@ -808,6 +808,7 @@
       mesh.receiveShadow = (key !== 'glow' && key !== 'win');
       mesh.castShadow = false;
       if (key === 'glow') mesh.renderOrder = 2;
+      mesh.layers.set(2);
       group.add(mesh);
     }
     group.matrixAutoUpdate = false;

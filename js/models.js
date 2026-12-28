@@ -1246,6 +1246,7 @@
     const mat = new THREE.PointsMaterial({ size: 0.75, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
+    this.points.layers.set(2);
     scene.add(this.points);
     // 弹道拖尾（线段池）
     this.maxStreak = 96; this.streaks = [];
@@ -1256,6 +1257,7 @@
     sg.setAttribute('color', new THREE.BufferAttribute(this.sCol, 3));
     this.streakMesh = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     this.streakMesh.frustumCulled = false;
+    this.streakMesh.layers.set(2);
     scene.add(this.streakMesh);
   };
   NC.Particles.prototype.add = function (o) {

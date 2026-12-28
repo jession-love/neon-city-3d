@@ -62,7 +62,8 @@
   function init() {
     if (window.__NC_LOAD_T) window.__NC_LOAD_T.init0 = Math.round(performance.now() - window.__NC_LOAD_T.t0);
     const canvas = $('game');
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // 原生 MSAA 关闭：后处理已用 SMAA / FXAA 抗锯齿，避免同一份像素带宽开销叠加
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true;
@@ -74,6 +75,8 @@
     scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0xff9c70, 340, 1750);
     camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 2800);
+    // layer 2 = 只参与主相机渲染、不进入反射镜像相机的物体（植被/小件/粒子/立面近景构件等）
+    camera.layers.enable(2);
     scene.add(camera);
     // 后处理管线（线性 HDR + 泛光 + 电影调色 + SMAA）；失败时自动回退到直接渲染
     if (NC.PostFX) NC.PostFX.init(renderer, scene, camera);
@@ -217,11 +220,10 @@
     scene.add(hemi);
     sun = new THREE.DirectionalLight(0xffb377, 1.2);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(3072, 3072);
     const sc = sun.shadow.camera;
-    sc.left = -85; sc.right = 85; sc.top = 85; sc.bottom = -85; sc.near = 20; sc.far = 520;
-    sc.updateProjectionMatrix();
+    sc.near = 20; sc.far = 520;
     sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
+    applyShadowQuality(G.quality || 'high');
     scene.add(sun); scene.add(sun.target);
 
     // 世界
@@ -1641,6 +1643,8 @@
       if (player.weapon !== 'fist') NC.setHumanWeapon(m, player.weapon);
     }
     if (old) { m.position.copy(old.position); m.rotation.copy(old.rotation); m.visible = old.visible; scene.remove(old); }
+    // 玩家本人保留在反射里（layer 0），与 NPC 的 layer 2 区分
+    m.traverse(function (o) { if (o.isMesh) o.layers.set(0); });
     scene.add(m);
     if (oldCh) oldCh.dispose();
     player.mesh = m; player.ch = ch;
@@ -3125,6 +3129,19 @@
   function edgeSteer(v) { return NC.Camera.edgeSteer(v); }
   function updateCamera(dt) { NC.Camera.updateCamera(dt); }
 
+  // 阴影按画质档位分档：贴图尺寸与正交范围同步缩放，切档时重建 shadow map
+  function applyShadowQuality(q) {
+    if (!sun) return;
+    const lvl = q === 'low' ? 0 : (q === 'mid' ? 1 : 2);
+    const size = [1024, 2048, 3072][lvl], ext = [55, 72, 85][lvl];
+    sun.shadow.mapSize.set(size, size);
+    const sc = sun.shadow.camera;
+    sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext;
+    sc.updateProjectionMatrix();
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    sun.shadow.needsUpdate = true;
+  }
+
   function syncSun() {
     const fx = G.focusX(), fz = G.focusZ();
     const sd = (NC.Env && NC.Env.sunDir) || SUN_DIR;
@@ -3771,6 +3788,7 @@
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, G.quality === 'low' ? 1 : 2));
       if (NC.PostFX && NC.PostFX.setQuality) NC.PostFX.setQuality(G.quality);
       if (NC.Reflection && NC.Reflection.setQuality) NC.Reflection.setQuality(G.quality);
+      applyShadowQuality(G.quality);
       notify('画质 → ' + names[G.quality], '#9fe8ff');
     }
     else if (code === 'Minus' || code === 'NumpadSubtract') setSens((G.sens || 1) - 0.1);
@@ -3902,20 +3920,25 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
-    window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, busted, spawnRoadblock, syncUmbrellas, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
+    window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, busted, spawnRoadblock, syncUmbrellas, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get sun() { return sun; }, get applyShadowQuality() { return applyShadowQuality; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     // 第二阶段资源（其余人物模型）进游戏后后台下载，下载后由 Chars.preload 自动预取
     if (NC.Loader && NC.Loader.loadRest) NC.Loader.loadRest();
     requestAnimationFrame(frame);
   }
-  let dlP = 0, cp = 0, pp = 0;
+  let dlP = 0, cp = 0, pp = 0, ctyP = 0, drcP = 0;
   const _lt = { t0: performance.now() }; window.__NC_LOAD_T = _lt;
   function loadStep(p) { const l = $('loading'); if (l) l.textContent = '正在加载长沙城市数据 / 人物 / 街景模型… ' + Math.round(p * 100) + '%'; }
-  function refreshStep() { loadStep(dlP * 0.35 + (cp * 0.7 + pp * 0.3) * 0.65); }
-  const loaderJob = NC.Loader ? NC.Loader.load(function (v) { dlP = v; loadStep(dlP * 0.35); }).catch(function (e) { console.warn('binary loader failed, fallback to inline packages', e); dlP = 0.05; return NC.Loader.loadFallback(function (v) { dlP = v; loadStep(v * 0.35); }); }) : Promise.resolve();
-  loaderJob.then(function () {
+  function refreshStep() { loadStep(dlP * 0.24 + ctyP * 0.08 + drcP * 0.03 + (cp * 0.7 + pp * 0.3) * 0.65); }
+  const loaderJob = NC.Loader ? NC.Loader.load(function (v) { dlP = v; refreshStep(); }).catch(function (e) { console.warn('binary loader failed, fallback to inline packages', e); dlP = 0.05; return NC.Loader.loadFallback(function (v) { dlP = v; refreshStep(); }); }) : Promise.resolve();
+  // 城市数据与 Draco 解码器改为异步并行加载（原先作为同步 script 阻塞 HTML 解析）
+  const cityJob = NC.Loader && NC.Loader.loadCity ? NC.Loader.loadCity(function (v) { ctyP = v; refreshStep(); }).catch(function (e) { console.warn('citydata load failed', e); ctyP = 1; refreshStep(); }) : Promise.resolve();
+  const dracoJob = NC.Loader && NC.Loader.loadDraco ? NC.Loader.loadDraco(function (v) { drcP = v; refreshStep(); }).catch(function (e) { console.warn('draco load failed', e); drcP = 1; refreshStep(); }) : Promise.resolve();
+  Promise.all([loaderJob, cityJob, dracoJob]).then(function () {
     _lt.dl = Math.round(performance.now() - _lt.t0);
+    // 城市数据就绪后再把梅溪湖片区并入（meixihu.js 已包成延迟初始化）
+    if (NC.MeixihuInit) { try { NC.MeixihuInit(); } catch (e) { console.warn('meixihu init failed', e); } }
     const cc0Job = NC.CC0 ? NC.CC0.load().catch(function (e) { console.warn('cc0 load failed', e); }) : Promise.resolve();
     if (!NC.Chars) return cc0Job;
     const jobs = [cc0Job, NC.Chars.init(function (v) { cp = v; refreshStep(); }).catch(function (e) { console.warn('chars init failed', e); cp = 1; })];

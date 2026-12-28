@@ -5,6 +5,8 @@
    坐标：x 向东、z 向南，单位米；原点为五一广场（28.196N, 112.976E）。梅溪湖在原点以西约 7.8~10.2km。 */
 (function (NC) {
   'use strict';
+  // 城市数据异步加载完成后由启动流程调用（见 js/main.js），此处才把梅溪湖片区并入 NC_CITY
+  NC.MeixihuInit = function () {
   const C = window.NC_CITY; if (!C) return;
   const PI = Math.PI, CS = NC.CS;
 
@@ -326,4 +328,5 @@
     try { buildMeixihu(scene, W); } catch (e) { console.error('meixihu build', e); }
   };
   NC.Meixihu = { L: L, R: R, ISLE: ISLE, lakeR: lakeR, ringR: ringR };
+  };
 })(window.NC);

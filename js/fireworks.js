@@ -56,6 +56,7 @@
     points.frustumCulled = false;
     points.renderOrder = 8;
     points.visible = false;
+    points.layers.set(2);
     scene.add(points);
   };
 

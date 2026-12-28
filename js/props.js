@@ -270,6 +270,7 @@
         }
         im.instanceMatrix.needsUpdate = true;
         im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false;
+        im.layers.set(2);
         scene.add(im);
         instN += list.length;
       }
@@ -289,7 +290,7 @@
         const lot = findLot(sp.x, sp.z, 45, 150, 10, 400);
         if (lot) {
           const fm = new THREE.Mesh(Props.geos.town_square_fountain, Props.mats.town_square_fountain);
-          fm.position.set(lot[0], 0.02, lot[1]); scene.add(fm); instN++;
+          fm.position.set(lot[0], 0.02, lot[1]); fm.layers.set(2); scene.add(fm); instN++;
         }
       }
       if (Props.geos.shipping_container) {
@@ -300,7 +301,7 @@
             const sm = new THREE.Mesh(Props.geos.shipping_container, Props.mats.shipping_container);
             const ox = col * 9 - 4.5, oz = row * 12 - 12;
             sm.position.set(lot[0] + ox, 0.02, lot[1] + oz);
-            sm.rotation.y = 0.1 * (i % 3); scene.add(sm); instN++;
+            sm.rotation.y = 0.1 * (i % 3); sm.layers.set(2); scene.add(sm); instN++;
           }
         }
       }

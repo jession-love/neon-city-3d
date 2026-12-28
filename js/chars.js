@@ -520,8 +520,10 @@
       });
       // 高清路人随机配饰（眼镜 / 帽子 / 背包）；主角与剧情角色不传 acc
       if (look.acc && tpl.skel === 'rpm') attachAccessory(root, bones, look.acc, sc);
+      // 默认全部角色网格只在主相机渲染（layer 2），不进反射镜像；玩家重建时再切回 layer 0
+      root.traverse(function (o) { if (o.isMesh) o.layers.set(2); });
       // 脚下接触阴影（随角色移动，补足低角度阳光下的落地感）
-      if (NC.makeBlob) { const bl = NC.makeBlob(1.25 / sc, 1.05 / sc, 0.5); bl.position.y = 0.045 / sc; bl.rotation.z = 0; holder.add(bl); }
+      if (NC.makeBlob) { const bl = NC.makeBlob(1.25 / sc, 1.05 / sc, 0.5); bl.position.y = 0.045 / sc; bl.rotation.z = 0; if (bl.layers) bl.layers.set(2); holder.add(bl); }
       const mixer = new THREE.AnimationMixer(root);
       const actions = {};
       let current = null, currentName = '', flashT = 0, flashCol = 0;

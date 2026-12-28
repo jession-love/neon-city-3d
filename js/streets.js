@@ -70,9 +70,9 @@
   function makeSign(scene, zh, py, x, z, ry) {
     const g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = ry;
-    const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.y = 2.3; pole.castShadow = true; g.add(pole);
+    const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.y = 2.3; pole.castShadow = true; pole.layers.set(2); g.add(pole);
     const plate = new THREE.Mesh(plateGeo, plateMat(zh, py));
-    plate.position.y = 4.05; g.add(plate);
+    plate.position.y = 4.05; plate.layers.set(2); g.add(plate);
     scene.add(g);
     return g;
   }

@@ -405,11 +405,11 @@
 <script src="js/util.js"></script>
 <script src="js/loader.js"></script>
 <script src="js/cc0.js"></script>
-<script src="assets/draco-src.js"></script>
 <script src="js/models.js"></script>
 <script src="js/assets3d.js"></script>
 <script src="js/changsha.js"></script>
-<script src="js/citydata.js"></script>
+<!-- 城市数据改为异步并行加载（见 js/loader.js loadCity）：先放占位对象，模块顶层持有同一引用 -->
+<script>window.NC_CITY = window.NC_CITY || {};</script>
 <script src="js/osmheroes.js"></script>
 <script src="js/osmworld.js"></script>
 <script src="js/meixihu.js"></script>

@@ -252,6 +252,7 @@
       const mat = new THREE.MeshBasicMaterial({ color: 0x0a0a0c, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       mesh = new THREE.InstancedMesh(geo, mat, MAX);
       mesh.frustumCulled = false; mesh.renderOrder = 1;
+      mesh.layers.set(2);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       _q.identity(); _s.set(0, 0, 0);
       _m.compose(_zero, _q, _s);

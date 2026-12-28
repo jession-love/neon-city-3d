@@ -20,6 +20,7 @@
     ready: false, legacy: false, manifest: null, meta: null,
     buffers: {}, uris: {}, loadedBytes: 0, totalBytes: 0, restDone: false,
     load: loadAll, loadRest: loadRest, loadFallback: loadFallback,
+    loadCity: loadCity, loadDraco: loadDraco,
     buf: getBuf, uri: getUri,
   };
   const byVar = {};
@@ -195,6 +196,52 @@
     return b64ToBuf(v);
   }
   function loadFallback(onProgress) { return loadLegacy(onProgress); }
+
+  // 城市数据异步加载：与二进制包并行，不阻塞首屏解析。
+  // 模块顶层已捕获 window.NC_CITY 占位对象的引用，这里原地填充各键，保证引用一致。
+  function loadCity(onProgress) {
+    const ph = window.NC_CITY = window.NC_CITY || {};
+    const finish = function (obj) {
+      for (const k in obj) ph[k] = obj[k];
+      NC.CITY = ph;
+      if (onProgress) onProgress(1);
+      return ph;
+    };
+    const parse = function (text) {
+      const i = text.indexOf('{'), j = text.lastIndexOf('}');
+      if (i < 0 || j < 0) throw new Error('citydata format');
+      return finish((new Function('return (' + text.slice(i, j + 1) + ');'))());
+    };
+    const viaScript = function () {
+      // file:// 或 fetch 全部失败：脚本注入后把新对象原地并入占位对象
+      return new Promise(function (res, rej) {
+        const s = document.createElement('script'); s.src = 'js/citydata.js';
+        s.onload = function () {
+          const fresh = window.NC_CITY;
+          window.NC_CITY = ph;
+          try { res(finish(fresh && fresh !== ph ? fresh : {})); } catch (e) { rej(e); }
+        };
+        s.onerror = function () { window.NC_CITY = ph; rej(new Error('citydata load failed')); };
+        document.head.appendChild(s);
+      });
+    };
+    if (location.protocol === 'file:') return viaScript();
+    let got = 0;
+    const onBytes = function (n) { got += n; if (onProgress) onProgress(Math.min(0.95, got / 1600000)); };
+    const tryMirror = function (i) {
+      if (i >= MIRRORS.length) return viaScript();
+      return fetchFrom(MIRRORS[i], 'js/citydata.js', false, onBytes).then(function (buf) {
+        return parse(new TextDecoder().decode(buf));
+      }).catch(function () { return tryMirror(i + 1); });
+    };
+    return tryMirror(0);
+  }
+
+  // Draco 解码器源码延后动态注入：不阻塞 HTML 解析，与二进制包并行下载
+  function loadDraco(onProgress) {
+    if (window.NC_DRACO_SRC) { if (onProgress) onProgress(1); return Promise.resolve(true); }
+    return loadScript('assets/draco-src.js').then(function () { if (onProgress) onProgress(1); return true; });
+  }
 
   function loadAll(onProgress) {
     if (L.ready) return Promise.resolve(L);

@@ -143,6 +143,7 @@
     const mat = new THREE.LineBasicMaterial({ color: 0xbcd4ee, transparent: true, opacity: 0.0, depthWrite: false, fog: false });
     rain = new THREE.LineSegments(rainGeo, mat);
     rain.frustumCulled = false; rain.renderOrder = 6; rain.visible = false;
+    rain.layers.set(2);
     scene.add(rain);
   }
   function updateRain(dt) {

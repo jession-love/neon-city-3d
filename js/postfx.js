@@ -143,7 +143,9 @@
   function setQuality(q) {
     if (!ready) return;
     if (q === 'low') {
-      bloomPass.enabled = false; if (smaaPass) smaaPass.enabled = false; if (fxaaPass) fxaaPass.enabled = false;
+      bloomPass.enabled = false; if (smaaPass) smaaPass.enabled = false;
+      // 低画质档保留轻量 FXAA，原生 MSAA 已关闭，避免完全无抗锯齿
+      if (fxaaPass) fxaaPass.enabled = true;
       gradePass.uniforms.uSharp.value = 0; composer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1));
     } else if (q === 'mid') {
       bloomPass.enabled = true; if (smaaPass) smaaPass.enabled = true; if (fxaaPass) fxaaPass.enabled = !smaaPass;

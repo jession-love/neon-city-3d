@@ -538,7 +538,7 @@
       im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false;
       im.matrixAutoUpdate = false;
       if (isNeon) { im.userData.neon = true; im.visible = neonOn(); }
-      if (roofKeys[key]) roofGroup.add(im); else nearGroup.add(im);
+      if (roofKeys[key]) roofGroup.add(im); else { im.layers.set(2); nearGroup.add(im); }
       insts.push(im);
     }
     scene.add(nearGroup); scene.add(roofGroup);
