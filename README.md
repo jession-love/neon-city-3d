@@ -82,6 +82,13 @@ assets/             人物与道具 GLB / 数据（含 CC0 HDRI 与精模内嵌�
 
 - 地图数据 © OpenStreetMap contributors（ODbL）。
 - 人物模型：Rocketbox（MIT）；Ready Player Me 角色（9 套基础造型 + 13 套同款换色变体，经公开示例仓库获取，仅保留网格与贴图，已去除面部变形目标并压缩贴图）；动作库 Mesh2Motion（CC0），离线重定向到 RPM 骨架（`assets/rpm-data.js`）。
+- 都市夏日女性角色（6 款，均经减面、压缩贴图、剥离面部变形目标并自动绑定至项目 67 骨 RPM/Mixamo 骨架，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）：
+  - "Skylar Breeze, a casual summer character scan" — XRProfXR（https://sketchfab.com/3d-models/3d6c7bcbd19442f1a787ba4b3d75c2e5）
+  - "Fitness Model In Sports Bra And Black Leggings" — restore50（https://sketchfab.com/3d-models/d2c6108b1c694b6db4ef3de5be8b318c）
+  - "Your College Girlfriend Rigged CC5 Character" — XRProfXR（https://sketchfab.com/3d-models/450c4d7006f1413caa82260edad9a057）
+  - "Athletic Portrait in Black Activewear" — restore50（https://sketchfab.com/3d-models/5f3023c7620e40bbb082a80d079094b9）
+  - "Bouncy Beach babe walking in bikini (animated)" — Jungle Jim（https://sketchfab.com/3d-models/b7266ced32d347ad8ab6c6fe8a14e767）
+  - "Ava Steele, Athletic female weightlifter" — XRProfXR（https://sketchfab.com/3d-models/4a833924ddea44dea7254962366fc4c5）
 - 精模车辆（轿车/SUV/出租/皮卡/巴士/救护车）：Mint.gg / Poly Haven（CC0）。
 - 法拉利模型：Three.js 官方示例 `ferrari.glb`（CC-BY / 原作者素材，保留 Ferrari_Yellow 等原厂材质名）。
 - 武器模型：kylr 等开源武器资源（Apache-2.0），已完成离线几何与贴图精简。

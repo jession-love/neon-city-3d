@@ -30,7 +30,9 @@
     'RPM_Male_02_N', 'RPM_Male_02_R', 'RPM_Male_03_B', 'RPM_Male_04_K', 'RPM_Male_06_G',
     'RPM_Male_01_S', 'RPM_Male_02_O', 'RPM_Male_03_D', 'RPM_Male_05_C'];
   const RPM_FEMALES = ['RPM_Female_01', 'RPM_Female_02', 'RPM_Female_03', 'RPM_Female_01_M', 'RPM_Female_02_P',
-    'RPM_Female_01_L', 'RPM_Female_03_S'];
+    'RPM_Female_01_L', 'RPM_Female_03_S',
+    // Sketchfab CC-BY 都市夏日辣妹扫描角色（统一 67 骨 RPM/Mixamo 骨架，复用全部动作与持枪 IK）
+    'SF_Skylar', 'SF_Fitness', 'SF_College', 'SF_Athletic', 'SF_Beach', 'SF_Ava'];
   const MODELS = {
     'RPM_Male_01': { name: '蓝色球衣', h: 1.82, skel: 'rpm' },
     'RPM_Male_02': { name: '灰卫衣', h: 1.80, skel: 'rpm' },
@@ -41,6 +43,12 @@
     'RPM_Female_01': { name: '运动套装', h: 1.68, skel: 'rpm' },
     'RPM_Female_02': { name: '白色大衣', h: 1.70, skel: 'rpm' },
     'RPM_Female_03': { name: '瑜伽套装', h: 1.67, skel: 'rpm' },
+    'SF_Skylar': { name: '夏日辣妹', h: 1.70, skel: 'rpm' },
+    'SF_Fitness': { name: '运动内衣', h: 1.68, skel: 'rpm' },
+    'SF_College': { name: '校园女友', h: 1.66, skel: 'rpm' },
+    'SF_Athletic': { name: '黑衣健身', h: 1.69, skel: 'rpm' },
+    'SF_Beach': { name: '比基尼漫步', h: 1.67, skel: 'rpm' },
+    'SF_Ava': { name: '力量训练', h: 1.71, skel: 'rpm' },
     // 同款换色变体（共用基础模型骨架与动作，仅给上衣换色 → 路人造型更丰富）
     'RPM_Male_02_N': { name: '藏青卫衣', h: 1.80, skel: 'rpm', base: 'RPM_Male_02', tint: 0x4a6fa5 },
     'RPM_Male_02_R': { name: '酒红卫衣', h: 1.80, skel: 'rpm', base: 'RPM_Male_02', tint: 0xb5484f },
@@ -99,6 +107,12 @@
     { id: 'RPM_Female_01', name: '运动套装 · 她', desc: '高清角色 · 清爽活力' },
     { id: 'RPM_Female_02', name: '白色大衣 · 她', desc: '高清角色 · 都市夜归人' },
     { id: 'RPM_Female_03', name: '瑜伽套装 · 她', desc: '高清角色 · 运动达人' },
+    { id: 'SF_Skylar', name: '夏日辣妹 · 她', desc: '都市扫描 · 比基尼上衣配牛仔短裤' },
+    { id: 'SF_Fitness', name: '运动内衣 · 她', desc: '都市扫描 · 运动内衣配黑色紧身裤' },
+    { id: 'SF_College', name: '校园女友 · 她', desc: '都市扫描 · 夏日校园造型' },
+    { id: 'SF_Athletic', name: '黑衣健身 · 她', desc: '都市扫描 · 黑色运动装' },
+    { id: 'SF_Beach', name: '比基尼漫步 · 她', desc: '都市扫描 · 海滩夏日造型' },
+    { id: 'SF_Ava', name: '力量训练 · 她', desc: '都市扫描 · 健美举重造型' },
     { id: 'RPM_Male_02_N', name: '藏青卫衣 · 街头', desc: '高清角色 · 换色款' },
     { id: 'RPM_Male_02_R', name: '酒红卫衣 · 街头', desc: '高清角色 · 换色款' },
     { id: 'Male_Adult_12', name: '深蓝夹克 · 街头主角', desc: '夹克配牛仔裤，星城夜色里的常客' },
@@ -179,9 +193,14 @@
     const p = Math.random();
     return p < 0.20 ? 'glasses' : p < 0.32 ? 'cap' : p < 0.43 ? 'bag' : null;
   }
+  function pickRpmFemale() {
+    const id = pick(RPM_FEMALES);
+    // tier1 新角色 GLB 尚未解析完成时回退到首批女性，避免出现兜底造型
+    return id.indexOf('SF_') === 0 && !Chars._glb[id] ? RPM_FEMALES[0] : id;
+  }
   function randomLook() {
     const rpm = Math.random() < 0.86;
-    return { model: rpm ? pick(Math.random() < 0.64 ? RPM_MALES : RPM_FEMALES) : pick(CIV), acc: rpm ? rollAcc() : null };
+    return { model: rpm ? pick(Math.random() < 0.64 ? RPM_MALES : pickRpmFemale()) : pick(CIV), acc: rpm ? rollAcc() : null };
   }
   function randomMaleLook() {
     const rpm = Math.random() < 0.85;
@@ -189,7 +208,7 @@
   }
   function randomFemaleLook() {
     const rpm = Math.random() < 0.85;
-    return { model: rpm ? pick(RPM_FEMALES) : pick(CIV_FEMALE), acc: rpm ? rollAcc() : null };
+    return { model: rpm ? pickRpmFemale() : pick(CIV_FEMALE), acc: rpm ? rollAcc() : null };
   }
   function randomCopLook() { return { model: pick(POLICE) }; }
   function swatLook() { return { model: pick(SWAT) }; }
@@ -307,7 +326,7 @@
     ready: false, clips: new Map(), clipsRpm: new Map(), _glb: {}, _tpl: new Map(), _tplKeys: [], missing: [],
     MODELS: MODELS, POLICE: POLICE, SWAT: SWAT, CIV: CIV, OUTFITS: OUTFITS, PLAYER_DEFAULT: PLAYER_DEFAULT, RPM_MALES: RPM_MALES, RPM_FEMALES: RPM_FEMALES,
     // 首屏只解析主角/剧情/首批路人与警察所需造型，其余后台分帧预取，避免几十个 GLB 阻塞进游戏
-    CORE: [PLAYER_DEFAULT, 'RPM_Male_02', 'RPM_Male_03', 'RPM_Female_01', 'Police_Male_01', 'Male_Adult_04'],
+    CORE: [PLAYER_DEFAULT, 'RPM_Male_02', 'RPM_Male_03', 'RPM_Female_01', 'SF_Skylar', 'Police_Male_01', 'Male_Adult_04'],
     _pending: [], _preloading: false,
     init: function (onProgress) {
       const D = window.NC_RB || { chars: {}, anims: null };
@@ -365,6 +384,7 @@
       const baseId = (MODELS[id] && MODELS[id].base) || id;
       const sk = skelOf(id), BN = BONES[sk], clips = sk === 'rpm' ? Chars.clipsRpm : Chars.clips;
       let g = Chars._glb[baseId];
+      const fallback = !g;
       if (!g) {
         // 后台预取尚未完成时，用同骨架已载入角色兜底，避免首屏出现空角色
         const fb = sk === 'rpm' ? PLAYER_DEFAULT : 'Male_Adult_04';
@@ -476,9 +496,12 @@
       }
       tpl = { root: root, baseH: baseH, minY: minY, mountQ: mountQ, mountQR: mountQR || mountQ, skel: sk, clips: clips, handR: BN.handR, handL: BN.handL,
         fingers: fingers, curlSign: curlSign, leanSign: leanSign, leanAxis: leanAxis, spineName: spineName };
-      Chars._tpl.set(id, tpl);
-      Chars._tplKeys.push(id);
-      if (Chars._tplKeys.length > 24) { const k = Chars._tplKeys.shift(); Chars._tpl.delete(k); }
+      // 兜底模板不写入缓存，否则 tier1 延迟加载的角色会永久停留在默认造型
+      if (!fallback) {
+        Chars._tpl.set(id, tpl);
+        Chars._tplKeys.push(id);
+        if (Chars._tplKeys.length > 24) { const k = Chars._tplKeys.shift(); Chars._tpl.delete(k); }
+      }
       return tpl;
     },
 
