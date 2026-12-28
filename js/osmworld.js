@@ -636,6 +636,55 @@
     [-412, -663, 25, 'glass', [0.96, 0.98, 1.0], 'TX年轻力中心'],
   ];
 
+  // ============================================================ I 批：地面微结构图集
+  // 4 格 128×128：铸铁井盖 / 路缘雨水篦 / 沥青修补块 / 盲道转角提示砖
+  function microAtlas() {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    const r = NC.mulberry32(8821);
+    g.clearRect(0, 0, 256, 256);
+    // [0,0] 铸铁井盖
+    g.save(); g.translate(64, 64);
+    g.fillStyle = '#5c6064'; g.beginPath(); g.arc(0, 0, 58, 0, 6.283); g.fill();
+    g.strokeStyle = '#8c9194'; g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 56, 0, 6.283); g.stroke();
+    g.strokeStyle = '#34373a'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 45, 0, 6.283); g.stroke();
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6;
+      g.strokeStyle = i % 2 ? '#7d8184' : '#42464a'; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(Math.cos(a) * 16, Math.sin(a) * 16); g.lineTo(Math.cos(a) * 44, Math.sin(a) * 44); g.stroke();
+    }
+    g.fillStyle = '#6b6f72'; g.beginPath(); g.arc(0, 0, 15, 0, 6.283); g.fill();
+    g.strokeStyle = '#969894'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 15, 0, 6.283); g.stroke();
+    for (let i = 0; i < 26; i++) { g.fillStyle = 'rgba(120,86,54,' + (0.08 + r() * 0.18).toFixed(2) + ')'; g.fillRect(r() * 100 - 50, r() * 100 - 50, 2 + r() * 6, 2 + r() * 5); }
+    g.restore();
+    // [1,0] 路缘雨水篦（横向铸铁栅条）
+    g.fillStyle = '#25282b'; g.fillRect(132, 8, 116, 112);
+    g.strokeStyle = '#6b6f72'; g.lineWidth = 3; g.strokeRect(134, 10, 112, 108);
+    for (let y = 18; y <= 110; y += 12) {
+      g.fillStyle = '#4d5154'; g.fillRect(138, y, 104, 6);
+      g.fillStyle = 'rgba(180,185,188,0.22)'; g.fillRect(138, y, 104, 1.5);
+    }
+    g.fillStyle = '#3a3d40'; g.fillRect(186, 10, 8, 108);
+    // [0,1] 沥青修补块（不规则深色补丁 + 热沥青封边）
+    g.fillStyle = '#4c4f53';
+    g.beginPath(); g.moveTo(4, 144); g.lineTo(40, 134); g.lineTo(96, 137); g.lineTo(122, 150);
+    g.lineTo(118, 216); g.lineTo(80, 232); g.lineTo(22, 224); g.lineTo(3, 202); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(18,20,22,0.55)'; g.lineWidth = 5; g.stroke();
+    for (let i = 0; i < 120; i++) { g.fillStyle = 'rgba(20,22,25,' + (0.05 + r() * 0.14).toFixed(2) + ')'; g.fillRect(8 + r() * 108, 140 + r() * 84, 2 + r() * 5, 1 + r() * 3); }
+    // [1,1] 盲道转角提示砖（黄底 + 圆点凸纹）
+    g.fillStyle = '#c6a44e'; g.fillRect(130, 130, 120, 120);
+    g.strokeStyle = '#a98b3f'; g.lineWidth = 3; g.strokeRect(132, 132, 116, 116);
+    for (let yy = 0; yy < 4; yy++) for (let xx = 0; xx < 4; xx++) {
+      const px = 148 + xx * 28, py = 148 + yy * 28;
+      g.fillStyle = '#dfc06e'; g.beginPath(); g.arc(px, py, 8, 0, 6.283); g.fill();
+      g.fillStyle = 'rgba(90,70,30,0.3)'; g.beginPath(); g.arc(px + 1.5, py + 2, 8, 0, 6.283); g.fill();
+      g.fillStyle = '#dfc06e'; g.beginPath(); g.arc(px, py, 7, 0, 6.283); g.fill();
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+    return t;
+  }
+
   let MAT = null;
   function initMaterials() {
     if (MAT) return;
@@ -1069,6 +1118,79 @@
     const fgTactile = new WalkGeo();
     const fgCurb = new QuadGeo();
     const fgMark = new FlatGeo();
+    // I 批：地面微结构（井盖/雨水篦/沥青补丁/盲道提示砖）+ 路侧停车泊位线
+    const fgMicro = new QuadGeo();
+    const fgPark = new QuadGeo();
+    function microQuad(q, cx, cz, ux, uz, nx, nz, hu, hv, y, u0, v0, u1, v1, r, g, b) {
+      const x0 = cx - ux * hu - nx * hv, z0 = cz - uz * hu - nz * hv;
+      const x1 = cx + ux * hu - nx * hv, z1 = cz + uz * hu - nz * hv;
+      const x2 = cx + ux * hu + nx * hv, z2 = cz + uz * hu + nz * hv;
+      const x3 = cx - ux * hu + nx * hv, z3 = cz - uz * hu + nz * hv;
+      quadUp(q, x0, z0, x1, z1, x2, z2, x3, z3, y, u0, v0, u1, v0, u1, v1, u0, v1, r, g, b);
+    }
+    const MIC_UV = {
+      manhole: [0.005, 0.505, 0.495, 0.995],
+      grate:   [0.505, 0.505, 0.995, 0.995],
+      patch:   [0.005, 0.005, 0.495, 0.495],
+      tactile: [0.505, 0.005, 0.995, 0.495],
+    };
+    function emitMicro(i, k, ax, az, bx, bz, y, wy, hw, sw, cls, bridge, ux, uz, nx, nz, L) {
+      if (bridge || cls > 6 || L < 14) return;
+      const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
+      if (Math.abs(mx) > 2100 || Math.abs(mz) > 2100) return;
+      const my = y + 0.017, py = y + 0.009, ty = wy + 0.005;
+      // 铸铁井盖：车行道靠近路缘，沿路每 ~48m 交替左右
+      const uM = MIC_UV.manhole;
+      for (let d = 10 + hashf(i * 7.3 + k * 2.1) * 22; d < L - 8; d += 46 + hashf(i * 3.1 + d * 0.13) * 12) {
+        const s = ((Math.floor(d / 46) + i + k) & 1) ? 1 : -1;
+        const px = ax + ux * d + nx * (hw - 1.25) * s, pz = az + uz * d + nz * (hw - 1.25) * s;
+        const v = 0.88 + hashf(i * 5.7 + d) * 0.18;
+        microQuad(fgMicro, px, pz, ux, uz, nx, nz, 0.37, 0.37, my, uM[0], uM[1], uM[2], uM[3], v, v, v);
+      }
+      // 路缘雨水篦：紧贴路缘石内侧，每 ~34m
+      const uG = MIC_UV.grate;
+      for (let d = 8 + hashf(i * 4.1 + k * 5.7) * 18; d < L - 6; d += 34 + hashf(i * 9.7 + d * 0.21) * 10) {
+        const s = ((Math.floor(d / 34) + i) & 1) ? 1 : -1;
+        const px = ax + ux * d + nx * (hw - 0.34) * s, pz = az + uz * d + nz * (hw - 0.34) * s;
+        microQuad(fgMicro, px, pz, ux, uz, nx, nz, 0.30, 0.18, my, uG[0], uG[1], uG[2], uG[3], 1, 1, 1);
+      }
+      // 沥青修补块：稀疏分布，打破新铺沥青的均一感
+      const uP = MIC_UV.patch;
+      if (hashf(i * 2.9 + k * 1.7) < 0.55) {
+        for (let d = 16 + hashf(i * 6.1 + k) * 20; d < L - 12; d += 76 + hashf(i * 8.3 + d) * 36) {
+          const s = hashf(i * 3.7 + d) < 0.5 ? -1 : 1;
+          const px = ax + ux * d + nx * (hw * 0.36) * s, pz = az + uz * d + nz * (hw * 0.36) * s;
+          const hu = 1.2 + hashf(i * 7.1 + d * 0.3) * 1.6, hv = 0.65 + hashf(i * 4.3 + d * 0.7) * 0.7;
+          const v = 0.86 + hashf(i * 5.9 + d) * 0.12;
+          microQuad(fgMicro, px, pz, ux, uz, nx, nz, hu, hv, py, uP[0], uP[1], uP[2], uP[3], v, v, v);
+        }
+      }
+      // 盲道转角提示砖：有人行道与盲道的路段，每 ~38m
+      if (sw > 2.4) {
+        const uT = MIC_UV.tactile;
+        for (let d = 12 + hashf(i * 1.9 + k * 3.3) * 16; d < L - 6; d += 38 + hashf(i * 6.7 + d) * 12) {
+          const s = ((Math.floor(d / 38) + k) & 1) ? 1 : -1;
+          const px = ax + ux * d + nx * (hw + 1.08) * s, pz = az + uz * d + nz * (hw + 1.08) * s;
+          microQuad(fgMicro, px, pz, ux, uz, nx, nz, 0.18, 0.18, ty, uT[0], uT[1], uT[2], uT[3], 1, 1, 1);
+        }
+      }
+      // 路侧停车泊位线：次干道/支路，白线 U 形框（5.0m × 2.2m，间隔 6.4m）
+      if (cls >= 3 && cls <= 6 && hw >= 4 && hashf(i * 5.3 + k * 0.9) < 0.52) {
+        const bw = 0.048, bl = 2.5, bwid = 1.1;
+        for (let s = -1; s <= 1; s += 2) {
+          // 内移 0.55m，避免泊位外框与既有路缘白色实线重合
+          const off = (hw - 2 * bwid - 0.55) * s;
+          for (let d = 7; d < L - 8; d += 6.4) {
+            if (hashf(i * 8.9 + k * 2.3 + d + s) < 0.14) continue;
+            const px = ax + ux * d + nx * off, pz = az + uz * d + nz * off;
+            const c = 0.56 + hashf(i * 3.3 + d * 0.7 + s) * 0.14;
+            microQuad(fgPark, px - nx * bwid * s, pz - nz * bwid * s, ux, uz, nx, nz, bl, bw, my - 0.003, 0, 0, 1, 1, c, c, c * 0.98);
+            microQuad(fgPark, px + nx * bwid * s, pz + nz * bwid * s, ux, uz, nx, nz, bl, bw, my - 0.003, 0, 0, 1, 1, c, c, c * 0.98);
+            microQuad(fgPark, px + ux * bl, pz + uz * bl, ux, uz, nx, nz, bw, bwid, my - 0.003, 0, 0, 1, 1, c, c, c * 0.98);
+          }
+        }
+      }
+    }
     for (let i = 0; i < C.r.length; i++) {
       const r = C.r[i], cls = r[0], rc = ROAD[cls] || ROAD[5];
       const bridge = (r[1] & 1) !== 0;
@@ -1188,8 +1310,11 @@
             }
           }
         }
+        // I 批：沿真实道路撒布井盖、雨水篦、沥青补丁、盲道提示砖与停车泊位线
+        emitMicro(i, k, ax, az, bx, bz, y, wy, hw, sw, cls, bridge, ux, uz, nx, nz, L);
       }
     }
+    NC.__MICRO = { quads: fgMicro.i.length / 6, park: fgPark.i.length / 6 };
     _wp('ground');
     // ---------------------------------------------------------- 路口检测：斑马线 + 红绿灯
     {
@@ -1345,6 +1470,22 @@
     W.roadMesh = fgRoad.mesh(MAT.road, true);
     scene.add(W.roadMesh);
     scene.add(fgMark.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.12 }), false));
+    // I 批：地面微结构（图集 + alphaTest，单 Mesh）与停车泊位线（单 Mesh）
+    if (fgMicro.p.length) {
+      const microMat = new THREE.MeshStandardMaterial({
+        map: microAtlas(), vertexColors: true, alphaTest: 0.45, transparent: false,
+        roughness: 0.86, metalness: 0.06, envMapIntensity: 0.18,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      });
+      scene.add(fgMicro.mesh(microMat, false));
+    }
+    if (fgPark.p.length) {
+      const parkMat = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.12,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+      });
+      scene.add(fgPark.mesh(parkMat, false));
+    }
 
     _wp('junction');
     // ---------------------------------------------------------- 建筑（分块合并，控制 draw call）
