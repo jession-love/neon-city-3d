@@ -1011,7 +1011,7 @@
         let wet = false;
         for (let k = 0; k <= n && !wet; k++) { const t = k / n; if (rawWet(ax + (bx - ax) * t, az + (bz - az) * t)) wet = true; }
         if (!wet) continue;
-        bridgeSegs.push({ ax: ax, az: az, bx: bx, bz: bz, hw: hw, y: ROAD[r[0]].y + 0.02, x0: Math.min(ax, bx) - 14, x1: Math.max(ax, bx) + 14, z0: Math.min(az, bz) - 14, z1: Math.max(az, bz) + 14 });
+        bridgeSegs.push({ ax: ax, az: az, bx: bx, bz: bz, hw: hw, y: ROAD[r[0]].y + 0.02, cls: r[0], x0: Math.min(ax, bx) - 14, x1: Math.max(ax, bx) + 14, z0: Math.min(az, bz) - 14, z1: Math.max(az, bz) + 14 });
       }
     }
     function isIsland(x, z) {
@@ -1121,43 +1121,349 @@
         NC._foamMat = fm;
       }
     })();
-    // 跨江桥梁夜景亮化：两侧分段导光带 + 等距灯珠，合并为单 Mesh，夜间淡入
-    (function () {
-      const q = new QuadGeo();
-      for (let i = 0; i < bridgeSegs.length; i++) {
+    // ============================================================ 桥梁：整桥聚类 + 桥体结构 + 主桥桥型
+    (function buildBridges() {
+      if (!bridgeSegs.length) return;
+      // ---- 1) 端点连通聚类（桥段 ~10m 一段，端点重合/相邻即同桥） ----
+      const nSeg = bridgeSegs.length;
+      const par = new Int32Array(nSeg); for (let i = 0; i < nSeg; i++) par[i] = i;
+      function find(a) { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; }
+      function union(a, b) { a = find(a); b = find(b); if (a !== b) par[a] = b; }
+      const ek = function (x, z) { return Math.round(x * 0.5) + ',' + Math.round(z * 0.5); };
+      const emap = new Map();
+      for (let i = 0; i < nSeg; i++) {
         const s = bridgeSegs[i];
-        const dx = s.bx - s.ax, dz = s.bz - s.az, L = Math.hypot(dx, dz);
-        if (L < 8) continue;
-        const tx = dx / L, tz = dz / L, nx = -tz, nz = tx;
-        const y = (s.y || 0.06) + 0.035;
-        for (let side = -1; side <= 1; side += 2) {
-          const off = (s.hw - 0.65) * side;
-          const ax = s.ax + nx * off, az = s.az + nz * off;
-          const steps = Math.max(1, Math.round(L / 9));
-          for (let k = 0; k < steps; k++) {
-            const t0 = (k + 0.08) / steps, t1 = (k + 0.92) / steps;
-            const x0 = ax + tx * L * t0, z0 = az + tz * L * t0;
-            const x1 = ax + tx * L * t1, z1 = az + tz * L * t1;
-            quadUp(q, x0 - nx * 0.11, z0 - nz * 0.11, x1 - nx * 0.11, z1 - nz * 0.11,
-                      x1 + nx * 0.11, z1 + nz * 0.11, x0 + nx * 0.11, z0 + nz * 0.11, y,
-                      0, 0, 1, 1, 0, 1, 1, 0, 1.0, 0.82, 0.52);
-          }
-          const np = Math.max(1, Math.floor(L / 26));
-          for (let p = 0; p <= np; p++) {
-            const t = (p + 0.5) / (np + 1);
-            const px = ax + tx * L * t + nx * side * 0.25, pz = az + tz * L * t + nz * side * 0.25;
-            const r = 0.34;
-            quadUp(q, px - r, pz - r, px + r, pz - r, px + r, pz + r, px - r, pz + r, y + 0.002,
-                    0, 0, 1, 1, 0, 1, 1, 0, 1.0, 0.94, 0.78);
-          }
-        }
+        const k1 = ek(s.ax, s.az), k2 = ek(s.bx, s.bz);
+        if (!emap.has(k1)) emap.set(k1, []); emap.get(k1).push(i);
+        if (!emap.has(k2)) emap.set(k2, []); emap.get(k2).push(i);
       }
-      if (q.p.length) {
+      emap.forEach(function (arr) { for (let i = 1; i < arr.length; i++) union(arr[0], arr[i]); });
+      const gmap = new Map();
+      for (let i = 0; i < nSeg; i++) { const r = find(i); if (!gmap.has(r)) gmap.set(r, []); gmap.get(r).push(bridgeSegs[i]); }
+
+      function orderChain(raw) {
+        if (raw.length <= 1) return raw.slice();
+        const rem = raw.slice(), out = [];
+        const cnt = new Map();
+        raw.forEach(function (s) { [ek(s.ax, s.az), ek(s.bx, s.bz)].forEach(function (k) { cnt.set(k, (cnt.get(k) || 0) + 1); }); });
+        let start = rem[0], endA = true;
+        for (let i = 0; i < rem.length; i++) {
+          const s = rem[i];
+          if (cnt.get(ek(s.ax, s.az)) === 1) { start = s; endA = true; break; }
+          if (cnt.get(ek(s.bx, s.bz)) === 1) { start = s; endA = false; break; }
+        }
+        rem.splice(rem.indexOf(start), 1);
+        let cx, cz;
+        if (endA) { out.push(start); cx = start.bx; cz = start.bz; }
+        else { out.push({ ax: start.bx, az: start.bz, bx: start.ax, bz: start.az, hw: start.hw, y: start.y, cls: start.cls }); cx = start.ax; cz = start.az; }
+        let guard = rem.length + 2;
+        while (rem.length && guard-- > 0) {
+          let bi = -1, flip = false, best = 1e9;
+          for (let i = 0; i < rem.length; i++) {
+            const s = rem[i], d1 = Math.hypot(s.ax - cx, s.az - cz), d2 = Math.hypot(s.bx - cx, s.bz - cz);
+            if (d1 < best) { best = d1; bi = i; flip = false; }
+            if (d2 < best) { best = d2; bi = i; flip = true; }
+          }
+          if (bi < 0 || best > 8) break;
+          const s = rem.splice(bi, 1)[0];
+          if (flip) { out.push({ ax: s.bx, az: s.bz, bx: s.ax, bz: s.az, hw: s.hw, y: s.y, cls: s.cls }); cx = s.ax; cz = s.az; }
+          else { out.push(s); cx = s.bx; cz = s.bz; }
+        }
+        return out;
+      }
+
+      // ---- 2) 几何容器与通用面片 ----
+      const qC = new QuadGeo();   // 桥体：箱梁 / 桥墩 / 桥台 / 护栏 / 塔 / 拱 / 斜拉索 / 灯杆
+      const qD = new QuadGeo();   // 桥面附属：人行道板 / 标线 / 伸缩缝
+      const qL = new QuadGeo();   // 自发光灯头 / 塔顶航标
+      const qG = new QuadGeo();   // 夜景灯带（夜间淡入）
+      const UV8 = [0, 0, 1, 0, 1, 1, 0, 1];
+      let nBridge = 0, nCable = 0, nArch = 0, nPier = 0;
+
+      function qN(q, p0, p1, p2, p3, nx, ny, nz, r, g, b) {
+        quadN(q, [p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]], nx, ny, nz, UV8, r, g, b);
+      }
+      function qU(q, x0, z0, x1, z1, x2, z2, x3, z3, y, r, g, b) {
+        quadUp(q, x0, z0, x1, z1, x2, z2, x3, z3, y, 0, 0, 1, 0, 1, 1, 0, 1, r, g, b);
+      }
+      // 箱体：中心 (px,pz)，沿桥轴 ±ha、侧向 ±hs、竖向 y0..y1
+      function box(q, px, pz, tx, tz, nx, nz, ha, hs, y0, y1, r, g, b, r2, g2, b2) {
+        const c = [
+          [px - tx * ha - nx * hs, pz - tz * ha - nz * hs],
+          [px + tx * ha - nx * hs, pz + tz * ha - nz * hs],
+          [px + tx * ha + nx * hs, pz + tz * ha + nz * hs],
+          [px - tx * ha + nx * hs, pz - tz * ha + nz * hs],
+        ];
+        const nn = [[-nx, -nz], [tx, tz], [nx, nz], [-tx, -tz]];
+        for (let i = 0; i < 4; i++) {
+          const a = c[i], bb = c[(i + 1) % 4], m = nn[i];
+          qN(q, [a[0], y0, a[1]], [bb[0], y0, bb[1]], [bb[0], y1, bb[1]], [a[0], y1, a[1]], m[0], 0, m[1], r, g, b);
+        }
+        qN(q, [c[0][0], y1, c[0][1]], [c[1][0], y1, c[1][1]], [c[2][0], y1, c[2][1]], [c[3][0], y1, c[3][1]], 0, 1, 0, r, g, b);
+        if (r2 !== undefined) qN(q, [c[0][0], y0, c[0][1]], [c[3][0], y0, c[3][1]], [c[2][0], y0, c[2][1]], [c[1][0], y0, c[1][1]], 0, -1, 0, r2, g2, b2);
+      }
+      function at(chain, dist) {
+        let acc = 0;
+        for (let i = 0; i < chain.length; i++) {
+          const s = chain[i], L = Math.hypot(s.bx - s.ax, s.bz - s.az) || 0.01;
+          if (acc + L >= dist || i === chain.length - 1) {
+            const t = Math.max(0, Math.min(1, (dist - acc) / L));
+            const tx = (s.bx - s.ax) / L, tz = (s.bz - s.az) / L;
+            return { x: s.ax + (s.bx - s.ax) * t, z: s.az + (s.bz - s.az) * t, tx: tx, tz: tz, nx: -tz, nz: tx, hw: s.hw, y: s.y, cls: s.cls };
+          }
+          acc += L;
+        }
+        const s = chain[chain.length - 1];
+        return { x: s.bx, z: s.bz, tx: 0, tz: 1, nx: -1, nz: 0, hw: s.hw, y: s.y, cls: s.cls };
+      }
+
+      // ---- 3) 逐桥生成 ----
+      gmap.forEach(function (raw) {
+        const chain = orderChain(raw);
+        let len = 0; for (let i = 0; i < chain.length; i++) len += Math.hypot(chain[i].bx - chain[i].ax, chain[i].bz - chain[i].az);
+        if (len < 26) return;
+        nBridge++;
+        let hwSum = 0; for (let i = 0; i < chain.length; i++) hwSum += chain[i].hw;
+        const outer = hwSum / chain.length;      // 含人行道总半宽（bridgeSegs.hw = 车行道半宽 + 1.2）
+        const roadHalf = outer - 1.2;
+        const y0Avg = chain[0].y;
+        const mid = at(chain, len * 0.5);
+        let type = 'beam';
+        if (len > 900) type = 'cable';
+        else if (len >= 360 && len <= 900 && mid.x < -600 && Math.abs(mid.z) < 700) type = 'arch';
+        if (type === 'cable') nCable++; else if (type === 'arch') nArch++;
+
+        // 3.1 桥面 / 梁体 / 人行道 / 护栏 / 标线 / 伸缩缝
+        let acc = 0;
+        for (let i = 0; i < chain.length; i++) {
+          const s = chain[i];
+          const dx = s.bx - s.ax, dz = s.bz - s.az, L = Math.hypot(dx, dz) || 0.01;
+          const tx = dx / L, tz = dz / L, nx = -tz, nz = tx;
+          const y = s.y, outerS = s.hw, roadH = outerS - 1.2;
+          const beamH = 1.45, yBot = y - beamH, yWalk = y + 0.13;
+          const ex = tx * 0.15, ez = tz * 0.15;
+          const Ax = s.ax - ex, Az = s.az - ez, Bx = s.bx + ex, Bz = s.bz + ez;
+          for (let side = -1; side <= 1; side += 2) {
+            const ox = nx * outerS * side, oz = nz * outerS * side;
+            const ix = nx * roadH * side, iz = nz * roadH * side;
+            // 梁侧上段 / 下段湿痕
+            qN(qC, [Ax + ox, yWalk, Az + oz], [Bx + ox, yWalk, Bz + oz], [Bx + ox, yBot + 0.5, Bz + oz], [Ax + ox, yBot + 0.5, Az + oz], nx * side, 0, nz * side, 0.46, 0.47, 0.46);
+            qN(qC, [Ax + ox, yBot + 0.5, Az + oz], [Bx + ox, yBot + 0.5, Bz + oz], [Bx + ox, yBot, Bz + oz], [Ax + ox, yBot, Az + oz], nx * side, 0, nz * side, 0.28, 0.31, 0.32);
+            // 人行道顶面 + 内侧面
+            qU(qD, Ax + ix, Az + iz, Bx + ix, Bz + iz, Bx + ox, Bz + oz, Ax + ox, Az + oz, yWalk, 0.44, 0.43, 0.41);
+            qN(qC, [Ax + ix, y, Az + iz], [Bx + ix, y, Bz + iz], [Bx + ix, yWalk, Bz + iz], [Ax + ix, yWalk, Az + iz], -nx * side, 0, -nz * side, 0.42, 0.42, 0.41);
+            // 护栏混凝土墙 + 两道金属横杆
+            const fx = nx * (outerS - 0.13) * side, fz = nz * (outerS - 0.13) * side;
+            box(qC, (Ax + Bx) * 0.5 + fx, (Az + Bz) * 0.5 + fz, tx, tz, nx, nz, L * 0.5 + 0.1, 0.08, yWalk, yWalk + 0.36, 0.56, 0.56, 0.54);
+            for (let rr = 0; rr < 2; rr++) {
+              const yh = yWalk + 0.66 + rr * 0.24;
+              qN(qC, [Ax + fx, yh, Az + fz], [Bx + fx, yh, Bz + fz], [Bx + fx, yh + 0.055, Bz + fz], [Ax + fx, yh + 0.055, Az + fz], nx * side, 0, nz * side, 0.42, 0.45, 0.48);
+            }
+            // 栏杆立柱（每 ~3.2m）
+            const nPost = Math.max(1, Math.round(L / 4.5));
+            for (let pp = 0; pp <= nPost; pp++) {
+              const t = (pp + 0.5) / (nPost + 1);
+              const px = s.ax + dx * t + fx, pz = s.az + dz * t + fz;
+              box(qC, px, pz, tx, tz, nx, nz, 0.045, 0.045, yWalk + 0.36, yWalk + 0.94, 0.40, 0.43, 0.46);
+            }
+          }
+          // 梁底
+          qN(qC, [Ax - nx * outerS, yBot, Az - nz * outerS], [Ax + nx * outerS, yBot, Az + nz * outerS], [Bx + nx * outerS, yBot, Bz + nz * outerS], [Bx - nx * outerS, yBot, Bz - nz * outerS], 0, -1, 0, 0.16, 0.18, 0.20);
+          // 中线双黄线
+          for (let k2 = -1; k2 <= 1; k2 += 2) {
+            const a = 0.045 * k2, b = 0.155 * k2;
+            qU(qD, Ax + nx * a, Az + nz * a, Bx + nx * a, Bz + nz * a, Bx + nx * b, Bz + nz * b, Ax + nx * b, Az + nz * b, y + 0.012, 0.84, 0.70, 0.25);
+          }
+          // 车道虚线（路宽 >= 12m，每侧一条；9m 周期 3m 实线）
+          if (roadH >= 5.8) {
+            for (let side = -1; side <= 1; side += 2) {
+              const off = nx * roadH * 0.5 * side, ofz = nz * roadH * 0.5 * side;
+              const dashStart = Math.floor(acc / 9) * 9;
+              for (let d = dashStart; d < acc + L; d += 9) {
+                const t0 = Math.max(0, (d - acc) / L), t1 = Math.min(1, (d + 3 - acc) / L);
+                if (t1 <= t0) continue;
+                const x0 = s.ax + dx * t0 + off, z0 = s.az + dz * t0 + ofz, x1 = s.ax + dx * t1 + off, z1 = s.az + dz * t1 + ofz;
+                qU(qD, x0 - nx * 0.055, z0 - nz * 0.055, x1 - nx * 0.055, z1 - nz * 0.055, x1 + nx * 0.055, z1 + nz * 0.055, x0 + nx * 0.055, z0 + nz * 0.055, y + 0.012, 0.84, 0.84, 0.80);
+              }
+            }
+          }
+          // 伸缩缝（每 64m 一条）
+          const jointStart = Math.floor(acc / 64) * 64;
+          for (let d = jointStart; d < acc + L; d += 64) {
+            const t = (d - acc) / L;
+            if (t < 0.02 || t > 0.98) continue;
+            const cx = s.ax + dx * t, cz = s.az + dz * t;
+            qU(qD, cx - tx * 0.11 - nx * roadH, cz - tz * 0.11 - nz * roadH, cx + tx * 0.11 - nx * roadH, cz + tz * 0.11 - nz * roadH,
+                      cx + tx * 0.11 + nx * roadH, cz + tz * 0.11 + nz * roadH, cx - tx * 0.11 + nx * roadH, cz - tz * 0.11 + nz * roadH, y + 0.010, 0.10, 0.11, 0.12);
+          }
+          // 桥面路灯（长度 >= 80m，每 28m 双侧）
+          if (len >= 80) {
+            const lampStart = Math.ceil((acc - 0) / 28) * 28;
+            for (let d = lampStart; d < acc + L; d += 28) {
+              const t = (d - acc) / L;
+              if (t < 0.03 || t > 0.97) continue;
+              const bx = s.ax + dx * t, bz = s.az + dz * t;
+              for (let side = -1; side <= 1; side += 2) {
+                const px = bx + nx * (outerS - 0.3) * side, pz = bz + nz * (outerS - 0.3) * side;
+                box(qC, px, pz, tx, tz, nx, nz, 0.075, 0.075, yWalk, yWalk + 6.2, 0.30, 0.33, 0.36);
+                // 灯臂向车行道内伸
+                const ax2 = bx + nx * (outerS - 1.25) * side, az2 = bz + nz * (outerS - 1.25) * side;
+                box(qC, ax2, az2, tx, tz, nx, nz, 0.055, 0.95, yWalk + 6.05, yWalk + 6.17, 0.30, 0.33, 0.36);
+                // 灯头（自发光）
+                const hx2 = bx + nx * (outerS - 2.15) * side, hz2 = bz + nz * (outerS - 2.15) * side;
+                box(qL, hx2, hz2, tx, tz, nx, nz, 0.3, 0.14, yWalk + 5.9, yWalk + 6.03, 1.0, 0.90, 0.70);
+              }
+            }
+          }
+          // 护栏顶夜景灯带（每 8m 一段 0.35m 间隔）+ 灯杆灯点
+          for (let side = -1; side <= 1; side += 2) {
+            const fx = nx * (outerS - 0.13) * side, fz = nz * (outerS - 0.13) * side;
+            const segStart = Math.floor(acc / 8) * 8;
+            for (let d = segStart; d < acc + L; d += 8) {
+              const t0 = Math.max(0, (d + 0.35 - acc) / L), t1 = Math.min(1, (d + 7.4 - acc) / L);
+              if (t1 <= t0) continue;
+              const x0 = s.ax + dx * t0 + fx, z0 = s.az + dz * t0 + fz, x1 = s.ax + dx * t1 + fx, z1 = s.az + dz * t1 + fz;
+              qU(qG, x0 - nx * 0.08, z0 - nz * 0.08, x1 - nx * 0.08, z1 - nz * 0.08, x1 + nx * 0.08, z1 + nz * 0.08, x0 + nx * 0.08, z0 + nz * 0.08, yWalk + 1.02, 1.0, 0.82, 0.52);
+            }
+            if (len >= 80) {
+              const lp = Math.ceil(acc / 28) * 28;
+              for (let d = lp; d < acc + L; d += 28) {
+                const t = (d - acc) / L;
+                if (t < 0.03 || t > 0.97) continue;
+                const px = s.ax + dx * t + nx * (outerS - 2.15) * side, pz = s.az + dz * t + nz * (outerS - 2.15) * side, r = 0.32;
+                qU(qG, px - r, pz - r, px + r, pz - r, px + r, pz + r, px - r, pz + r, yWalk + 5.86, 1.0, 0.94, 0.80);
+              }
+            }
+          }
+          acc += L;
+        }
+
+        // 3.2 桥台（两端封口箱体）
+        [0, len].forEach(function (d) {
+          const p = at(chain, d);
+          box(qC, p.x, p.z, p.tx, p.tz, p.nx, p.nz, 2.2, outer + 0.5, -0.9, p.y + 0.06, 0.46, 0.46, 0.44);
+        });
+
+        // 3.3 桥墩（每 ~30m 一组双柱墩；主跨区留空避免挡船）
+        let mainGap = Math.max(46, Math.min(96, len * 0.14));
+        if (type === 'cable') mainGap = Math.min(170, len * 0.36);
+        if (type === 'arch') mainGap = 54;
+        for (let d = 14; d < len - 14; d += 40) {
+          if (Math.abs(d - len * 0.5) < mainGap * 0.5) continue;
+          const p = at(chain, d);
+          const yBot = p.y - 1.45;
+          // 盖梁
+          box(qC, p.x, p.z, p.tx, p.tz, p.nx, p.nz, 0.95, roadHalf * 0.86, yBot - 0.85, yBot, 0.42, 0.43, 0.42);
+          // 双柱（水上 / 水线湿痕 / 水下）
+          for (let side = -1; side <= 1; side += 2) {
+            const px = p.x + p.nx * roadHalf * 0.55 * side, pz = p.z + p.nz * roadHalf * 0.55 * side;
+            box(qC, px, pz, p.tx, p.tz, p.nx, p.nz, 0.72, 0.72, 0.30, yBot - 0.85, 0.40, 0.42, 0.42);
+            box(qC, px, pz, p.tx, p.tz, p.nx, p.nz, 0.75, 0.75, -0.35, 0.30, 0.22, 0.26, 0.27);
+            box(qC, px, pz, p.tx, p.tz, p.nx, p.nz, 0.78, 0.78, -1.6, -0.35, 0.16, 0.20, 0.22);
+          }
+          nPier++;
+        }
+
+        // 3.4 主桥桥型
+        if (type === 'cable') {
+          const Ht = 58 + Math.min(26, len * 0.012);
+          [0.27, 0.73].forEach(function (fr) {
+            const d = len * fr, p = at(chain, d);
+            const off = outer * 0.52;
+            for (let side = -1; side <= 1; side += 2) {
+              const px = p.x + p.nx * off * side, pz = p.z + p.nz * off * side;
+              box(qC, px, pz, p.tx, p.tz, p.nx, p.nz, 0.9, 0.9, p.y, p.y + Ht, 0.62, 0.65, 0.68);
+              // 塔柱外侧竖向夜景灯带（细长竖面）
+              const w0 = 0.10;
+              const lx = p.tx * w0, lz = p.tz * w0;
+              qN(qG, [px + p.nx * 0.95 * side - lx, p.y + 2.5, pz + p.nz * 0.95 * side - lz], [px + p.nx * 0.95 * side + lx, p.y + 2.5, pz + p.nz * 0.95 * side + lz], [px + p.nx * 0.95 * side + lx, p.y + Ht - 2.5, pz + p.nz * 0.95 * side + lz], [px + p.nx * 0.95 * side - lx, p.y + Ht - 2.5, pz + p.nz * 0.95 * side - lz], p.nx * side, 0, p.nz * side, 0.72, 0.86, 1.0);
+            }
+            // 塔顶横梁 / 中部横梁
+            box(qC, p.x, p.z, p.tx, p.tz, p.nx, p.nz, 0.95, off + 0.9, p.y + Ht - 2.2, p.y + Ht, 0.62, 0.65, 0.68);
+            box(qC, p.x, p.z, p.tx, p.tz, p.nx, p.nz, 0.75, off + 0.7, p.y + Ht * 0.52, p.y + Ht * 0.52 + 1.4, 0.58, 0.62, 0.66);
+            // 塔顶航空障碍灯
+            box(qL, p.x, p.z, p.tx, p.tz, p.nx, p.nz, 0.5, 0.5, p.y + Ht, p.y + Ht + 0.95, 1.0, 0.22, 0.16);
+            // 斜拉索（两侧各 9 根）
+            for (let side = -1; side <= 1; side += 2) {
+              for (let dir = -1; dir <= 1; dir += 2) {
+                for (let ci = 0; ci < 9; ci++) {
+                  const dd = d + dir * (22 + ci * 13);
+                  if (dd < 6 || dd > len - 6) continue;
+                  const bp = at(chain, dd);
+                  const ax = bp.x + bp.nx * (outer - 0.22) * side, az = bp.z + bp.nz * (outer - 0.22) * side, ay = bp.y + 1.05;
+                  const bx = p.x + p.nx * off * side, bz = p.z + p.nz * off * side, by = p.y + Ht * (0.62 + 0.34 * ci / 8);
+                  const wx = p.nx * side * 0.075, wz = p.nz * side * 0.075;
+                  qN(qC, [ax - wx, ay, az - wz], [ax + wx, ay, az + wz], [bx + wx, by, bz + wz], [bx - wx, by, bz - wz], p.nx * side, 0, p.nz * side, 0.68, 0.72, 0.76);
+                  // 索中点灯点
+                  const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5, my = (ay + by) * 0.5, r = 0.26;
+                  qU(qG, mx - r, mz - r, mx + r, mz - r, mx + r, mz + r, mx - r, mz + r, my, 1.0, 0.92, 0.78);
+                }
+              }
+            }
+          });
+        } else if (type === 'arch') {
+          const span = 52, rise = 8.5;
+          const nSpan = Math.max(1, Math.floor((len - 8) / span));
+          const startD = (len - nSpan * span) * 0.5;
+          for (let k = 0; k < nSpan; k++) {
+            const d0 = startD + k * span;
+            for (let side = -1; side <= 1; side += 2) {
+              const off = outer + 0.25;
+              for (let j = 0; j < 10; j++) {
+                const t0 = j / 10, t1 = (j + 1) / 10;
+                const p0 = at(chain, d0 + t0 * span), p1 = at(chain, d0 + t1 * span);
+                const ya = p0.y + 0.25 + rise * 4 * t0 * (1 - t0), yb = p0.y + 0.25 + rise * 4 * t1 * (1 - t1);
+                const x0 = p0.x + p0.nx * off * side, z0 = p0.z + p0.nz * off * side;
+                const x1 = p1.x + p1.nx * off * side, z1 = p1.z + p1.nz * off * side;
+                qN(qC, [x0, ya - 0.38, z0], [x1, yb - 0.38, z1], [x1, yb + 0.38, z1], [x0, ya + 0.38, z0], p0.nx * side, 0, p0.nz * side, 0.58, 0.62, 0.66);
+                // 拱肋轮廓夜景灯带
+                qN(qG, [x0, ya + 0.42, z0], [x1, yb + 0.42, z1], [x1, yb + 0.58, z1], [x0, ya + 0.58, z0], p0.nx * side, 0, p0.nz * side, 1.0, 0.80, 0.46);
+              }
+              // 拱上立柱
+              for (let m = 1; m <= 7; m++) {
+                const t = m / 8, p = at(chain, d0 + t * span);
+                const px = p.x + p.nx * off * side, pz = p.z + p.nz * off * side;
+                const yr = p.y + 0.25 + rise * 4 * t * (1 - t);
+                const wx = p.nx * side * 0.08, wz = p.nz * side * 0.08;
+                qN(qC, [px - wx, p.y + 0.13, pz - wz], [px + wx, p.y + 0.13, pz + wz], [px + wx, yr, pz + wz], [px - wx, yr, pz - wz], p.nx * side, 0, p.nz * side, 0.52, 0.55, 0.58);
+              }
+            }
+          }
+          // 桥头堡
+          [5, len - 5].forEach(function (d) {
+            const p = at(chain, d);
+            box(qC, p.x, p.z, p.tx, p.tz, p.nx, p.nz, 2.4, 3.2, 0, p.y + 13, 0.62, 0.58, 0.50);
+            box(qC, p.x, p.z, p.tx, p.tz, p.nx, p.nz, 2.7, 3.5, p.y + 13, p.y + 13.8, 0.52, 0.46, 0.38);
+            // 桥头堡檐口灯带
+            const w0 = 3.6, w1 = 2.8;
+            qU(qG, p.x - p.tx * w0 - p.nx * w0, p.z - p.tz * w0 - p.nz * w0, p.x + p.tx * w0 - p.nx * w0, p.z + p.tz * w0 - p.nz * w0,
+                      p.x + p.tx * w0 + p.nx * w0, p.z + p.tz * w0 + p.nz * w0, p.x - p.tx * w0 + p.nx * w0, p.z - p.tz * w0 + p.nz * w0, p.y + 13.85, 1.0, 0.82, 0.50);
+          });
+        }
+      });
+
+      // ---- 4) 合并 Mesh ----
+      if (qC.p.length) {
+        const cm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.06, envMapIntensity: 0.22, side: THREE.DoubleSide });
+        scene.add(qC.mesh(cm, true));
+      }
+      if (qD.p.length) {
+        const dm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
+        scene.add(qD.mesh(dm, true));
+      }
+      if (qL.p.length) {
+        const lm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, toneMapped: false });
+        scene.add(qL.mesh(lm, false));
+        NC._bridgeLampMat = lm;
+        if (NC.Env) NC.Env.regNeon(lm, 0.55, 1.0);
+      }
+      if (qG.p.length) {
         const bm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, toneMapped: false, depthWrite: false });
-        const mesh = q.mesh(bm, false); mesh.renderOrder = 2; scene.add(mesh);
+        const mesh = qG.mesh(bm, false); mesh.renderOrder = 2; scene.add(mesh);
         NC._bridgeGlowMat = bm;
         if (NC.Env) NC.Env.regNeon(bm, 0, 0.78);
       }
+      NC.__BRIDGES = { n: nBridge, cable: nCable, arch: nArch, piers: nPier };
     })();
 
     const fgIsland = new FlatGeo();
