@@ -41,7 +41,8 @@
   const TMP = {}; CK.forEach(function (c) { TMP[c] = new THREE.Color(); });
 
   let renderer, scene, camera, sun, hemi, sky;
-  const regs = [], wets = [];
+  const regs = [], wets = [], neons = [];
+  const _waterDay = col(0x163b44), _waterNight = col(0x081824);
   let envMats = [], envScanTick = 0, envScanInit = false;
   function scanEnvMats() {
     if (!scene) return;
@@ -83,6 +84,11 @@
   }
   function regLamp(headMat, glowMat) {
     lampHead = headMat || null; lampGlow = glowMat || null;
+  }
+  // 夜景灯带 / 航空障碍灯（透明自发光材质，按夜化程度淡入；blink 为低频同步闪烁）
+  function regNeon(mat, day, night, blink) {
+    if (!mat) return;
+    neons.push({ m: mat, day: day || 0, night: night === undefined ? 1 : night, blink: !!blink });
   }
 
   // ---------- 关键帧采样 ----------
@@ -234,6 +240,21 @@
         m.envMapIntensity = m.userData._envBase * ek;
       }
     }
+    // 湘江昼夜水色与岸线泡沫
+    if (NC._waterMat) {
+      NC._waterMat.color.copy(_waterDay).lerp(_waterNight, k.night);
+      NC._waterMat.roughness = 0.24 + 0.08 * k.night;
+      NC._waterMat.envMapIntensity = 0.62 - 0.30 * k.night;
+    }
+    if (NC._foamMat) NC._foamMat.opacity = 0.46 - 0.16 * k.night;
+    // 夜景轮廓灯带与楼顶航空障碍灯
+    if (neons.length) {
+      const blinkOn = (Math.sin(performance.now() * 0.0046) > 0.25) ? 1 : 0.12;
+      for (let i = 0; i < neons.length; i++) {
+        const e = neons[i];
+        e.m.opacity = (e.day + (e.night - e.day) * k.night) * (e.blink ? blinkOn : 1);
+      }
+    }
   }
 
   function update(dt) {
@@ -244,10 +265,12 @@
       if (g && g.panelOpen) dt = 0;
       S.tod = (S.tod + dt * S.rate) % 24;
     }
-    // 天气平滑过渡
+    // 天气平滑过渡；路面余湿单独处理（淋湿快、雨停后缓慢蒸发）
     const target = WEATHER[S.weather];
     const kk = Math.min(1, (dt > 0 ? dt : 0.016) * 0.7);
-    for (let i = 0; i < WK.length; i++) { const key = WK[i]; S.cur[key] = lerp(S.cur[key], target[key], kk); }
+    for (let i = 0; i < WK.length; i++) { const key = WK[i]; if (key !== 'wet') S.cur[key] = lerp(S.cur[key], target[key], kk); }
+    const wetRate = target.wet > S.cur.wet ? 0.7 : 0.11;
+    S.cur.wet = lerp(S.cur.wet, target.wet, Math.min(1, (dt > 0 ? dt : 0.016) * wetRate));
     if (Math.abs(S.cur.cloud - target.cloud) < 0.002) S.cur.cloud = target.cloud;
     apply();
     updateRain(dt);
@@ -272,7 +295,7 @@
   }
 
   NC.Env = {
-    S: S, sunDir: S.sunDir, attach: attach, update: update, reg: reg, regWet: regWet, regLamp: regLamp,
+    S: S, sunDir: S.sunDir, attach: attach, update: update, reg: reg, regWet: regWet, regLamp: regLamp, regNeon: regNeon,
     setTime: setTime, addTime: addTime, setWeather: setWeather, cycleWeather: cycleWeather,
     label: label, clockText: clockText, WEATHER: WEATHER,
     get tod() { return S.tod; }, get weather() { return S.weather; }, get night() { return S.night; },

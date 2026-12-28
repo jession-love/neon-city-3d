@@ -15,11 +15,13 @@
   const DROP_D = 950;
 
   let scene = null, W = null, mat = null, protos = null, doorPos = [];
+  let matTrim = null, matAviation = null;
   const cells = new Map();
   const active = new Map();
   let queue = [], builtCount = 0, checkT = 0;
   const frustum = new THREE.Frustum(), pvMat = new THREE.Matrix4(), tmpSphere = new THREE.Sphere();
   const EXCL = [];
+  function neonOn() { return !NC.Env || NC.Env.night > 0.06; }
 
   function hash(a, b) { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453123; return s - Math.floor(s); }
   function insidePoly(pts, x, z) {
@@ -331,6 +333,21 @@
       b.box(-1.3, 0.22, -0.9, 1.3, 1.35, 0.9, { f: 'LOUVER', s: 'LOUVER', t: 'FAN', k: 'LOUVER' });
       P.hvac = b.toGeo();
     })();
+    // 夜景檐口轮廓灯带（BoxGeometry 补全白顶点色以兼容 instanceColor）
+    (function () {
+      const g = new THREE.BoxGeometry(1, 0.14, 0.16);
+      g.translate(0, 0, 0.14);
+      const c = new Float32Array(g.attributes.position.count * 3).fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      P.neonTrim = g;
+    })();
+    // 楼顶航空障碍灯（红色同步闪烁）
+    (function () {
+      const g = new THREE.SphereGeometry(0.36, 8, 6);
+      const c = new Float32Array(g.attributes.position.count * 3).fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      P.aviation = g;
+    })();
     return P;
   }
 
@@ -383,6 +400,18 @@
 
         // 底层上方主腰线（4.4m 处）+ 顶部檐口线（H-0.25）
         ml('ledge').push(ax, wy0 + 0.32, az, tx, tz, nx, nz, segL, 1.15, isGlass ? 1.4 : 1.0);
+
+        // 夜景轮廓灯带：仅临街且有一定高度的建筑加檐口/底商腰线灯带，夜间淡入
+        if (streetEdge && H >= 18 && hash(cx * 0.031 + e * 1.7, cz * 0.029) < 0.38) {
+          const ch = hash(cx * 0.017 + e, cz * 0.019 - e);
+          let lc;
+          if (ch > 0.78) lc = [0.52, 0.84, 1.0];               // 少量冰蓝
+          else if (ch > 0.24) lc = [1.0, 0.72, 0.34];          // 暖金
+          else lc = [1.0, 0.90, 0.74];                         // 暖白
+          const ct = ml('neonTrim');
+          ct.push(ax, H - 0.14, az, tx, tz, nx, nz, segL * 0.96, 0.8, 1, lc[0], lc[1], lc[2]);
+          if (H > 28) ct.push(ax, wy0 + 0.46, az, tx, tz, nx, nz, segL * 0.94, 0.7, 0.85, lc[0] * 0.75, lc[1] * 0.75, lc[2] * 0.75);
+        }
 
         if (isRes) {
           // 空调外机色调（白/米白/泛黄）
@@ -459,6 +488,10 @@
         return true;
       }
       const hSeed = hash(cx * 1.7, cz * 2.3);
+      // 高楼楼顶航空障碍灯（红色低频同步闪烁）
+      if (H > 78 && hash(cx * 0.023, cz * 0.017) < 0.72) {
+        ml('aviation').push(cx, H + 2.4, cz, 1, 0, 0, 1, 1, 1, 1, 1, 1);
+      }
       // 楼梯间 / 电梯机房
       let placedHut = false;
       for (let t = 0; t < 10 && !placedHut; t++) {
@@ -491,17 +524,20 @@
     // 转成两个 Group（near 与 roof）及 InstancedMesh
     const nearGroup = new THREE.Group(), roofGroup = new THREE.Group();
     const insts = [];
-    const roofKeys = { parapet: 1, stairHut: 1, tank: 1, solar: 1, hvac: 1 };
+    const roofKeys = { parapet: 1, stairHut: 1, tank: 1, solar: 1, hvac: 1, neonTrim: 1, aviation: 1 };
     for (const key in L) {
       const m = L[key];
       if (!m.arr.length) continue;
       const count = m.arr.length / 16;
-      const im = new THREE.InstancedMesh(protos[key], mat, count);
+      const isNeon = key === 'neonTrim' || key === 'aviation';
+      const useMat = isNeon ? (key === 'aviation' ? matAviation : matTrim) : mat;
+      const im = new THREE.InstancedMesh(protos[key], useMat, count);
       im.instanceMatrix.array.set(m.arr);
       im.instanceMatrix.needsUpdate = true;
       if (m.col.length === count * 3) { im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.col), 3); im.instanceColor.needsUpdate = true; }
       im.castShadow = false; im.receiveShadow = true; im.frustumCulled = false;
       im.matrixAutoUpdate = false;
+      if (isNeon) { im.userData.neon = true; im.visible = neonOn(); }
       if (roofKeys[key]) roofGroup.add(im); else nearGroup.add(im);
       insts.push(im);
     }
@@ -529,6 +565,9 @@
       scene = sc; W = w || NC.WORLD;
       if (!scene || !W || mat) return NC.Facade;
       mat = new THREE.MeshStandardMaterial({ map: makeAtlas(), vertexColors: true, alphaTest: 0.42, transparent: false, side: THREE.DoubleSide, roughness: 0.52, metalness: 0.12, envMapIntensity: 0.8 });
+      matTrim = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, toneMapped: false, depthWrite: false });
+      matAviation = new THREE.MeshBasicMaterial({ color: 0xff2a1e, vertexColors: true, transparent: true, opacity: 0, toneMapped: false, depthWrite: false });
+      if (NC.Env) { NC.Env.regNeon(matTrim, 0, 0.62); NC.Env.regNeon(matAviation, 0, 1.0, true); }
       protos = buildProtos();
       roadDist = roadDistGrid();
       doorPos = (NC.Interiors && NC.Interiors.doors) ? NC.Interiors.doors : [];
@@ -572,6 +611,11 @@
         a.nearVis = showNear; a.roofVis = showRoof;
         a.nearGroup.visible = showNear && (camera ? frustum.intersectsSphere(cell.sNear) : true);
         a.roofGroup.visible = showRoof && (camera ? frustum.intersectsSphere(cell.sRoof) : true);
+        const on = neonOn();
+        if (a.neonVis !== on) {
+          a.neonVis = on;
+          for (const im of a.insts) if (im.userData.neon) im.visible = on;
+        }
       }
 
       if (queue.length) {
@@ -581,7 +625,7 @@
           const cell = queue.shift().cell;
           if (active.has(cell.key)) continue;
           const r = buildCell(cell);
-          active.set(cell.key, { nearGroup: r.nearGroup, roofGroup: r.roofGroup, insts: r.insts, nearVis: false, roofVis: false, cx: cell.cx, cz: cell.cz });
+          active.set(cell.key, { nearGroup: r.nearGroup, roofGroup: r.roofGroup, insts: r.insts, nearVis: false, roofVis: false, neonVis: neonOn(), cx: cell.cx, cz: cell.cz });
           builtCount++; n++;
         }
       }
@@ -592,7 +636,7 @@
       for (const [key, cell] of cells) {
         if (Math.hypot(x - cell.cx, z - cell.cz) <= (radius || 200) && !active.has(key)) {
           const r = buildCell(cell);
-          active.set(key, { nearGroup: r.nearGroup, roofGroup: r.roofGroup, insts: r.insts, nearVis: true, roofVis: true, cx: cell.cx, cz: cell.cz });
+          active.set(key, { nearGroup: r.nearGroup, roofGroup: r.roofGroup, insts: r.insts, nearVis: true, roofVis: true, neonVis: neonOn(), cx: cell.cx, cz: cell.cz });
           r.nearGroup.visible = true; r.roofGroup.visible = true;
           n++;
         }
@@ -600,15 +644,19 @@
       return n;
     },
     forceVisible: function (v) {
-      for (const [k, a] of active) { a.nearGroup.visible = v; a.roofGroup.visible = v; a.nearVis = v; a.roofVis = v; }
+      for (const [k, a] of active) {
+        a.nearGroup.visible = v; a.roofGroup.visible = v; a.nearVis = v; a.roofVis = v; a.neonVis = v && neonOn();
+        for (const im of a.insts) if (im.userData.neon) im.visible = a.neonVis;
+      }
     },
     stats: function () {
-      let nCells = 0, rCells = 0, instTotal = 0;
+      let nCells = 0, rCells = 0, instTotal = 0, neonInst = 0;
       for (const [k, a] of active) {
+        for (const im of a.insts) if (im.userData.neon && im.visible) neonInst += im.count;
         if (a.nearGroup.visible) { nCells++; for (const im of a.nearGroup.children) instTotal += im.count; }
         if (a.roofGroup.visible) { rCells++; for (const im of a.roofGroup.children) instTotal += im.count; }
       }
-      return { loadedCells: active.size, nearCells: nCells, roofCells: rCells, visibleInstances: instTotal, builtTotal: builtCount };
+      return { loadedCells: active.size, nearCells: nCells, roofCells: rCells, visibleInstances: instTotal, neonInstances: neonInst, builtTotal: builtCount, neonOpacity: matTrim ? +matTrim.opacity.toFixed(3) : 0, aviationOpacity: matAviation ? +matAviation.opacity.toFixed(3) : 0 };
     },
   };
 })(window.NC = window.NC || {});

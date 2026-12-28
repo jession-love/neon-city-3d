@@ -993,7 +993,7 @@
         let wet = false;
         for (let k = 0; k <= n && !wet; k++) { const t = k / n; if (rawWet(ax + (bx - ax) * t, az + (bz - az) * t)) wet = true; }
         if (!wet) continue;
-        bridgeSegs.push({ ax: ax, az: az, bx: bx, bz: bz, hw: hw, x0: Math.min(ax, bx) - 14, x1: Math.max(ax, bx) + 14, z0: Math.min(az, bz) - 14, z1: Math.max(az, bz) + 14 });
+        bridgeSegs.push({ ax: ax, az: az, bx: bx, bz: bz, hw: hw, y: ROAD[r[0]].y + 0.02, x0: Math.min(ax, bx) - 14, x1: Math.max(ax, bx) + 14, z0: Math.min(az, bz) - 14, z1: Math.max(az, bz) + 14 });
       }
     }
     function isIsland(x, z) {
@@ -1038,6 +1038,7 @@
     const groundM = new THREE.Mesh(gGeo, MAT.ground);
     // 底面下沉到 -0.6：与广场/草地/水面拉开深度差，避免远距离深度精度不足导致共面条纹（z-fighting）
     groundM.rotation.x = -PI / 2; groundM.position.set(-2750, -0.02, 0); groundM.receiveShadow = true; scene.add(groundM);
+    W.wetReflectMeshes = [groundM];
 
     // 程序化江面波纹法线贴图（世界坐标 UV 平铺，多组斜交波纹叠加，消除平面镜子式灰白天空反光）
     const wNormTex = (function () {
@@ -1068,6 +1069,78 @@
     // 湖泊与河道存在重叠多边形时，湖泊略低 4mm 绘制，消除共面 z-fighting 条带
     for (let i = 0; i < lakes.length; i++) addPolyFlat(fgWater, lakes[i], 1, 0.008, 1, 1, 1);
     const waterMesh = fgWater.mesh(waterMat, true); scene.add(waterMesh);
+    NC._waterMat = waterMat;
+    W.waterMesh = waterMesh;
+    // 沿湘江岸线向内铺两道渐隐泡沫/浅水带（合并为单个 Mesh，不影响碰撞与地面判定）
+    (function () {
+      const n = (river.length - 1) >> 1;
+      if (n < 3) return;
+      const q = new QuadGeo();
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ax = river[1 + i * 2], az = river[2 + i * 2];
+        const bx = river[1 + j * 2], bz = river[2 + j * 2];
+        const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+        if (L < 0.5 || L > 120) continue;
+        const nx = -dz / L, nz = dx / L;
+        const mx = (ax + bx) * 0.5 + nx * 1.2, mz = (az + bz) * 0.5 + nz * 1.2;
+        const sgn = (pip(mx, mz, river, 1) && !isIsland(mx, mz)) ? 1 : -1;
+        const ix = nx * sgn, iz = nz * sgn;
+        const h0 = Math.abs(Math.sin(ax * 12.9898 + az * 78.233) * 43758.5453) % 1;
+        const h1 = Math.abs(Math.sin(bx * 12.9898 + bz * 78.233) * 43758.5453) % 1;
+        const w1a = 1.0 + h0 * 0.5, w1b = 1.0 + h1 * 0.5;
+        const w2a = 2.3 + h0 * 0.9, w2b = 2.3 + h1 * 0.9;
+        quadUp(q, ax + ix * 0.10, az + iz * 0.10, bx + ix * 0.10, bz + iz * 0.10,
+                  bx + ix * w1b, bz + iz * w1b, ax + ix * w1a, az + iz * w1a, 0.0162,
+                  0, 0, 1, 0, 1, 1, 0, 1, 0.74, 0.86, 0.88);
+        quadUp(q, ax + ix * w1a, az + iz * w1a, bx + ix * w1b, bz + iz * w1b,
+                  bx + ix * w2b, bz + iz * w2b, ax + ix * w2a, az + iz * w2a, 0.0158,
+                  0, 0, 1, 0, 1, 1, 0, 1, 0.16, 0.34, 0.36);
+      }
+      if (q.p.length) {
+        const fm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
+        const mesh = q.mesh(fm, false); scene.add(mesh);
+        NC._foamMat = fm;
+      }
+    })();
+    // 跨江桥梁夜景亮化：两侧分段导光带 + 等距灯珠，合并为单 Mesh，夜间淡入
+    (function () {
+      const q = new QuadGeo();
+      for (let i = 0; i < bridgeSegs.length; i++) {
+        const s = bridgeSegs[i];
+        const dx = s.bx - s.ax, dz = s.bz - s.az, L = Math.hypot(dx, dz);
+        if (L < 8) continue;
+        const tx = dx / L, tz = dz / L, nx = -tz, nz = tx;
+        const y = (s.y || 0.06) + 0.035;
+        for (let side = -1; side <= 1; side += 2) {
+          const off = (s.hw - 0.65) * side;
+          const ax = s.ax + nx * off, az = s.az + nz * off;
+          const steps = Math.max(1, Math.round(L / 9));
+          for (let k = 0; k < steps; k++) {
+            const t0 = (k + 0.08) / steps, t1 = (k + 0.92) / steps;
+            const x0 = ax + tx * L * t0, z0 = az + tz * L * t0;
+            const x1 = ax + tx * L * t1, z1 = az + tz * L * t1;
+            quadUp(q, x0 - nx * 0.11, z0 - nz * 0.11, x1 - nx * 0.11, z1 - nz * 0.11,
+                      x1 + nx * 0.11, z1 + nz * 0.11, x0 + nx * 0.11, z0 + nz * 0.11, y,
+                      0, 0, 1, 1, 0, 1, 1, 0, 1.0, 0.82, 0.52);
+          }
+          const np = Math.max(1, Math.floor(L / 26));
+          for (let p = 0; p <= np; p++) {
+            const t = (p + 0.5) / (np + 1);
+            const px = ax + tx * L * t + nx * side * 0.25, pz = az + tz * L * t + nz * side * 0.25;
+            const r = 0.34;
+            quadUp(q, px - r, pz - r, px + r, pz - r, px + r, pz + r, px - r, pz + r, y + 0.002,
+                    0, 0, 1, 1, 0, 1, 1, 0, 1.0, 0.94, 0.78);
+          }
+        }
+      }
+      if (q.p.length) {
+        const bm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, toneMapped: false, depthWrite: false });
+        const mesh = q.mesh(bm, false); mesh.renderOrder = 2; scene.add(mesh);
+        NC._bridgeGlowMat = bm;
+        if (NC.Env) NC.Env.regNeon(bm, 0, 0.78);
+      }
+    })();
 
     const fgIsland = new FlatGeo();
     for (let i = 0; i < islands.length; i++) addPolyFlat(fgIsland, islands[i], 1, 0.036, 0.2, 0.42, 0.28);
@@ -1093,7 +1166,7 @@
       const y = isSquare ? 0.028 + (i % 5) * 0.0009 : 0.0332 + (i % 5) * 0.0005;
       addPolyFlat(fg, g, 1, y, col[0], col[1], col[2]);
     }
-    if (fgPlaza.p.length) { const pm = fgPlaza.mesh(MAT.plaza, true); scene.add(pm); }
+    if (fgPlaza.p.length) { const pm = fgPlaza.mesh(MAT.plaza, true); scene.add(pm); W.wetReflectMeshes.push(pm); }
     if (fgLawn.p.length) { const lm = fgLawn.mesh(MAT.lawn, true); scene.add(lm); }
 
     // 铁路
@@ -1464,7 +1537,7 @@
         W.tl = { red: mkLamp(5.34), amber: mkLamp(5.05), green: mkLamp(4.76), n: tl.length };
       }
     }
-    scene.add(fgWalk.mesh(MAT.pave, true));
+    const walkMesh = fgWalk.mesh(MAT.pave, true); scene.add(walkMesh); W.wetReflectMeshes.push(walkMesh);
     if (fgTactile.p.length) scene.add(fgTactile.mesh(MAT.tactile, true));
     scene.add(fgCurb.mesh(MAT.curb, true));
     W.roadMesh = fgRoad.mesh(MAT.road, true);

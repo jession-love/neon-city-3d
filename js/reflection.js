@@ -1,17 +1,22 @@
-/* 星城 3D — 湿路面平面镜面反射（雨天/雨后）
- * 镜像相机把场景渲染到半分辨率 RT，路面着色器按世界坐标投影采样，
- * 依菲涅尔 + 湿度 + 法线扰动混合，倒映建筑、车与霓虹。 */
+/* 星城 3D — 湿路面 / 广场 / 江面平面镜面反射（雨天雨后 + 夜间江景）
+ * 镜像相机把场景渲染到半分辨率 RT，路面与水面着色器按世界坐标投影采样，
+ * 依菲涅尔 + 湿度/夜色 + 波纹扰动混合，倒映建筑、车与霓虹。
+ * 晴天白天不触发镜像渲染，避免额外全场景绘制开销。 */
 (function (NC) {
   'use strict';
-  const R = NC.Reflection = { enabled: false, strength: 0 };
-  let renderer, scene, camera, mirrorCam, rt, roadMesh;
-  let W = 2, H = 2, scale = 0.5, lastWet = 0;
+  const R = NC.Reflection = { enabled: false, strength: 0, waterK: 0 };
+  let renderer, scene, camera, mirrorCam, rt;
+  let W = 2, H = 2, scale = 0.5, lastWet = 0, time = 0;
+  const hideMeshes = [];
+  const injected = new Set();
   const uniforms = {
     uRefl: { value: null },
     uTexMat: { value: new THREE.Matrix4() },
     uWet: { value: 0 },
+    uWaterK: { value: 0 },
     uDistort: { value: 0.004 },
     uFade: { value: 260 },
+    uTime: { value: 0 },
   };
   const normal = new THREE.Vector3(0, 1, 0);
   const plane = new THREE.Vector3(0, 0.05, 0);
@@ -33,35 +38,54 @@
     uniforms.uRefl.value = rt.texture;
   }
 
-  function inject(mat) {
-    if (!mat || mat.userData._reflInjected) return;
+  // opts: { k: 反射强度系数, water: 是否为水面 }
+  function inject(mat, opts) {
+    if (!mat || injected.has(mat)) return;
+    injected.add(mat);
+    const o = opts || {};
+    const k = (typeof o.k === 'number') ? o.k : 1.0;
+    const water = !!o.water;
+    const waveAmp = water ? '2.1' : '0.9';
+    const kExpr = water ? 'uWaterK' : 'uWet';
+    const fresBase = water ? '0.52' : '0.30';
+    const fresRange = water ? '0.48' : '0.55';
+    const gain = water ? '1.30' : '1.15';
     mat.userData._reflInjected = true;
     mat.onBeforeCompile = function (sh) {
       sh.uniforms.uRefl = uniforms.uRefl;
       sh.uniforms.uTexMat = uniforms.uTexMat;
       sh.uniforms.uWet = uniforms.uWet;
+      sh.uniforms.uWaterK = uniforms.uWaterK;
       sh.uniforms.uDistort = uniforms.uDistort;
       sh.uniforms.uFade = uniforms.uFade;
+      sh.uniforms.uTime = uniforms.uTime;
       sh.vertexShader = sh.vertexShader
         .replace('void main() {', 'varying vec3 vReflW;\nvoid main() {')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vReflW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', 'uniform sampler2D uRefl; uniform mat4 uTexMat; uniform float uWet, uDistort, uFade;\nvarying vec3 vReflW;\nvoid main() {')
+        .replace('void main() {', 'uniform sampler2D uRefl; uniform mat4 uTexMat; uniform float uWet, uWaterK, uDistort, uFade, uTime;\nvarying vec3 vReflW;\nvoid main() {')
         .replace('#include <output_fragment>', [
-          'if (uWet > 0.01) {',
-          '  vec4 pr = uTexMat * vec4(vReflW, 1.0);',
-          '  vec2 suv = pr.xy / max(0.0001, pr.w);',
-          '  vec2 rip = vec2(normal.x, normal.z) * uDistort * uWet;',
-          '  suv += rip;',
-          '  if (suv.x > 0.002 && suv.x < 0.998 && suv.y > 0.002 && suv.y < 0.998) {',
-          '    vec3 refl = texture2D(uRefl, suv).rgb;',
-          '    float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);',
-          '    float dist = -vViewPosition.z;',
-          '    float fade = 1.0 - smoothstep(40.0, uFade, dist);',
-          '    float k = uWet * (0.30 + 0.55 * fres) * fade;',
-          '    // 镜面反射只叠加比湿路面更亮的成分（霓虹、亮窗、天光），保留沥青本色与纹理',
-          '    vec3 add = max(refl * 0.88 - outgoingLight, vec3(0.0));',
-          '    outgoingLight += add * clamp(k, 0.0, 0.85) * 1.15;',
+          '{',
+          '  float baseK = ' + kExpr + ' * ' + k.toFixed(3) + ';',
+          '  if (baseK > 0.01) {',
+          '    vec4 pr = uTexMat * vec4(vReflW, 1.0);',
+          '    vec2 suv = pr.xy / max(0.0001, pr.w);',
+          '    // 世界坐标双频正弦扰动：把倒影打碎成波光，水面幅度大、湿路面幅度小',
+          '    vec2 rip = vec2(',
+          '      sin(vReflW.x * 0.72 + uTime * 1.6) + 0.6 * sin(vReflW.z * 1.37 - uTime * 2.1),',
+          '      cos(vReflW.z * 0.68 + uTime * 1.3) + 0.6 * cos(vReflW.x * 1.19 + uTime * 1.8)',
+          '    ) * uDistort * ' + waveAmp + ' * (0.45 + 0.55 * baseK);',
+          '    suv += rip;',
+          '    if (suv.x > 0.002 && suv.x < 0.998 && suv.y > 0.002 && suv.y < 0.998) {',
+          '      vec3 refl = texture2D(uRefl, suv).rgb;',
+          '      float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);',
+          '      float dist = -vViewPosition.z;',
+          '      float fade = 1.0 - smoothstep(40.0, ' + (water ? '520.0' : 'uFade') + ', dist);',
+          '      float kk = baseK * (' + fresBase + ' + ' + fresRange + ' * fres) * fade;',
+          '      // 镜面反射只叠加比底材更亮的成分（霓虹、亮窗、天光），保留原有纹理',
+          '      vec3 add = max(refl * 0.88 - outgoingLight, vec3(0.0));',
+          '      outgoingLight += add * clamp(kk, 0.0, 0.85) * ' + gain + ';',
+          '    }',
           '  }',
           '}',
           '#include <output_fragment>',
@@ -72,9 +96,21 @@
 
   R.attach = function (r, s, c, WORLD) {
     renderer = r; scene = s; camera = c;
-    roadMesh = WORLD && WORLD.roadMesh;
+    hideMeshes.length = 0;
+    injected.clear();
+    if (NC._waterMat) inject(NC._waterMat, { k: 1.0, water: true });
+    const addMesh = function (m, k, skipInject) {
+      if (!m) return;
+      hideMeshes.push(m);
+      if (!skipInject) inject(m.material, { k: k });
+    };
+    if (WORLD) {
+      addMesh(WORLD.roadMesh, 1.0);
+      const list = WORLD.wetReflectMeshes || [];
+      for (let i = 0; i < list.length; i++) addMesh(list[i], 0.62);
+      addMesh(WORLD.waterMesh, 1.0, true);
+    }
     makeRT(innerWidth, innerHeight);
-    inject(roadMesh && roadMesh.material);
     R.enabled = true;
     R.setSize(innerWidth, innerHeight);
   };
@@ -95,8 +131,14 @@
     lastWet = wet || 0;
     uniforms.uWet.value = lastWet;
     uniforms.uDistort.value = 0.0025 + 0.005 * lastWet;
-    R.strength = lastWet;
-    if (!R.enabled || lastWet < 0.02 || !renderer || !camera || !scene) return;
+    time += 0.016;
+    uniforms.uTime.value = time;
+    // 江面夜景倒影：夜间渐强，雨天叠加；白天晴天为 0，不额外渲染
+    const night = NC.Env ? NC.Env.night : 0;
+    R.waterK = night > 0.15 ? Math.min(0.62, 0.12 + 0.40 * night + 0.14 * lastWet) : 0;
+    uniforms.uWaterK.value = R.waterK;
+    R.strength = Math.max(lastWet, R.waterK);
+    if (!R.enabled || (lastWet < 0.02 && R.waterK < 0.02) || !renderer || !camera || !scene) return;
     const cw = camera.matrixWorld;
     _view.setFromMatrixPosition(cw);
     _rot.extractRotation(cw);
@@ -112,8 +154,8 @@
     mirrorCam.updateProjectionMatrix();
     mirrorCam.updateMatrixWorld(true);
     uniforms.uTexMat.value.copy(bias).multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
-    const vis = roadMesh ? roadMesh.visible : false;
-    if (roadMesh) roadMesh.visible = false;
+    const vis = [];
+    for (let i = 0; i < hideMeshes.length; i++) { vis.push(hideMeshes[i].visible); hideMeshes[i].visible = false; }
     const prevTarget = renderer.getRenderTarget();
     const prevShadow = renderer.shadowMap.enabled;
     renderer.shadowMap.enabled = false;
@@ -122,6 +164,6 @@
     renderer.render(scene, mirrorCam);
     renderer.setRenderTarget(prevTarget);
     renderer.shadowMap.enabled = prevShadow;
-    if (roadMesh) roadMesh.visible = vis;
+    for (let i = 0; i < hideMeshes.length; i++) hideMeshes[i].visible = vis[i];
   };
 })(window.NC = window.NC || {});
