@@ -67,6 +67,11 @@
   let lampHead = null, lampGlow = null, fill = null;
   let rain = null, rainPos = null, rainDrops = null, rainGeo = null;
   const RAIN_N = 1500;
+  // 雨滴涟漪（相机周边贴地扩散圆环）与夜间闪电状态
+  const RIP_N = 46;
+  let ripMesh = null, ripData = null;
+  let flashT = 0, flashNext = 12, flashPulse = 0, thunderT = -1, thunderVol = 0.6, rainAudT = 0;
+  const _rm = new THREE.Matrix4(), _rq = new THREE.Quaternion(), _rp = new THREE.Vector3(), _rs = new THREE.Vector3(), _rc = new THREE.Color();
   const _sunCol = new THREE.Color(), _gray = new THREE.Color(0.62, 0.66, 0.72), _fogOv = new THREE.Color(0.58, 0.62, 0.68), _fogNight = new THREE.Color(0.07, 0.09, 0.14);
   let lastLabel = '';
 
@@ -170,10 +175,70 @@
     rainGeo.attributes.position.needsUpdate = true;
   }
 
+  // ---------- 雨滴涟漪：相机周边地面随机落点，圆环扩散并淡出 ----------
+  function makeRipples() {
+    const geo = new THREE.RingGeometry(0.22, 0.34, 14);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+    ripMesh = new THREE.InstancedMesh(geo, mat, RIP_N);
+    ripMesh.frustumCulled = false; ripMesh.renderOrder = 5; ripMesh.visible = false;
+    ripMesh.layers.set(2);
+    ripMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(RIP_N * 3), 3);
+    ripData = [];
+    for (let i = 0; i < RIP_N; i++) ripData.push({ x: 0, y: 0, z: 0, t: 1, life: 0.6, s: 1 });
+    scene.add(ripMesh);
+  }
+  function updateRipples(dt) {
+    if (!ripMesh) return;
+    const amt = S.cur.rain;
+    if (amt < 0.03 || !camera) { if (ripMesh.visible) ripMesh.visible = false; return; }
+    ripMesh.visible = true;
+    const cx = camera.position.x, cz = camera.position.z;
+    for (let i = 0; i < RIP_N; i++) {
+      const r = ripData[i];
+      r.t += dt;
+      if (r.t >= r.life) {
+        const a = Math.random() * Math.PI * 2, d = 1.5 + Math.random() * 19;
+        const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+        r.x = x; r.z = z; r.t = 0; r.life = 0.45 + Math.random() * 0.5; r.s = 0.7 + Math.random() * 1.3;
+        // 高于车行道(0.072)/人行道/水洼/车灯光池，避免被地面网格盖住；江面则贴水面
+        r.y = (NC.inWater && NC.inWater(x, z)) ? 0.03 : 0.105;
+      }
+      const k = r.t / r.life, sc = r.s * (0.35 + k * 2.2);
+      _rp.set(r.x, r.y, r.z); _rq.identity(); _rs.set(sc, 1, sc);
+      _rm.compose(_rp, _rq, _rs);
+      ripMesh.setMatrixAt(i, _rm);
+      const b = (1 - k) * (1 - k) * amt * 2.6;
+      ripMesh.setColorAt(i, _rc.setRGB(b * 0.72, b * 0.84, b));
+    }
+    ripMesh.instanceMatrix.needsUpdate = true;
+    if (ripMesh.instanceColor) ripMesh.instanceColor.needsUpdate = true;
+  }
+
+  // ---------- 夜间雨天闪电：低频触发 + 双闪脉冲 + 延迟雷声 ----------
+  function updateLightning(dt) {
+    const can = S.weather === 'rain' && S.cur.rain > 0.12 && S.night > 0.3;
+    if (!can) { flashPulse = 0; flashT = 0; return; }
+    flashT += dt;
+    if (flashT >= flashNext) {
+      flashT = 0; flashNext = 14 + Math.random() * 18;
+      flashPulse = 1;
+      thunderT = 0.45 + Math.random() * 1.1;
+      thunderVol = 0.45 + Math.random() * 0.4;
+    }
+    if (flashPulse > 0) flashPulse = Math.max(0, flashPulse - dt * 5.2);
+    if (thunderT >= 0) {
+      thunderT -= dt;
+      if (thunderT < 0) { thunderT = -1; if (NC.audio && NC.audio.thunder) NC.audio.thunder(thunderVol); }
+    }
+  }
+
   // ---------- 每帧应用 ----------
   function apply() {
     const k = sample(S.tod), w = S.cur;
     S.night = k.night;
+    const fl = flashPulse > 0 ? flashPulse * (0.55 + 0.45 * Math.abs(Math.sin(flashPulse * 26))) : 0;
+    S.flash = fl;
     // 太阳/月亮方向：随时刻沿弧线移动
     const tt = clamp((S.tod - 5.5) / 13.5, 0, 1);
     const elev = 0.2 + 0.6 * Math.sin(tt * Math.PI);
@@ -190,21 +255,25 @@
         const sinEl = Math.sin(elev), warm = clamp(1 - (sinEl - 0.32) / 0.42, 0, 1);
         u.uWarm.value = clamp(warm * 0.75 + k.night * 0.3, 0, 1);
       }
+      if (u.uFlash) u.uFlash.value = fl;
     }
     if (sun) {
       sun.color.copy(k.sun).lerp(_gray, w.cloud * 0.55 * (1 - k.night * 0.5));
-      sun.intensity = k.sunI * w.sunK;
+      sun.intensity = k.sunI * w.sunK + fl * 0.65;
     }
     if (hemi) {
       hemi.color.copy(k.hs).lerp(_gray, w.cloud * 0.35);
       hemi.groundColor.copy(k.hg);
-      hemi.intensity = k.hi * w.hemiK;
+      hemi.intensity = k.hi * w.hemiK + fl * 1.15;
     }
     if (scene && scene.fog) {
-      scene.fog.color.copy(k.fog).lerp(k.night > 0.5 ? _fogNight : _fogOv, w.cloud * 0.62);
+      // 雾色向地平线色靠拢形成大气透视分层（白天更明显，雨天/夜晚减弱）
+      scene.fog.color.copy(k.fog).lerp(k.night > 0.5 ? _fogNight : _fogOv, w.cloud * 0.62).lerp(k.hor, 0.16 + 0.12 * (1 - k.night));
       scene.fog.near = k.fn * w.fogK;
       scene.fog.far = k.ff * w.fogK;
     }
+    // 白天云影：地面/铺装/水面随时间漂移的云影压暗
+    if (NC.Reflection && NC.Reflection.setCloud) NC.Reflection.setCloud(w.cloud * (1 - k.night) * 0.36);
     const exp = k.exp * (1 + 0.05 * w.cloud);
     if (NC.PostFX && NC.PostFX.setExposure) { NC.PostFX.setExposure(exp); if (NC.PostFX.setSat) NC.PostFX.setSat(w.sat); }
     else if (renderer) renderer.toneMappingExposure = exp;
@@ -248,6 +317,11 @@
       NC._waterMat.envMapIntensity = 0.62 - 0.30 * k.night;
     }
     if (NC._foamMat) NC._foamMat.opacity = 0.46 - 0.16 * k.night;
+    // 雨天局部积水洼：随湿度淡入淡出
+    if (NC._puddleMat) {
+      NC._puddleMat.opacity = 0.58 * w.wet;
+      if (NC._puddleMesh) NC._puddleMesh.visible = w.wet > 0.03;
+    }
     // 夜景轮廓灯带与楼顶航空障碍灯
     if (neons.length) {
       const blinkOn = (Math.sin(performance.now() * 0.0046) > 0.25) ? 1 : 0.12;
@@ -273,16 +347,26 @@
     const wetRate = target.wet > S.cur.wet ? 0.7 : 0.11;
     S.cur.wet = lerp(S.cur.wet, target.wet, Math.min(1, (dt > 0 ? dt : 0.016) * wetRate));
     if (Math.abs(S.cur.cloud - target.cloud) < 0.002) S.cur.cloud = target.cloud;
+    updateLightning(dt);
     apply();
     updateRain(dt);
+    updateRipples(dt);
+    // 雨声随雨量变化（节流更新）
+    rainAudT -= dt;
+    if (rainAudT <= 0) {
+      rainAudT = 0.2;
+      if (NC.audio && NC.audio.rain) NC.audio.rain(S.cur.rain);
+    }
   }
 
   function attach(o) {
     renderer = o.renderer; scene = o.scene; camera = o.camera; sun = o.sun; hemi = o.hemi; sky = o.sky;
     if (!rain) makeRain();
+    if (!ripplesReady) { makeRipples(); ripplesReady = true; }
     if (!fill) { fill = new THREE.PointLight(0xbcd0ff, 0, 26, 1.5); scene.add(fill); }
     apply();
   }
+  let ripplesReady = false;
   function setTime(h) { S.tod = ((h % 24) + 24) % 24; apply(); }
   function addTime(dh) { S.tod = ((S.tod + dh) % 24 + 24) % 24; apply(); }
   function setWeather(name) {
@@ -299,6 +383,7 @@
     S: S, sunDir: S.sunDir, attach: attach, update: update, reg: reg, regWet: regWet, regLamp: regLamp, regNeon: regNeon,
     setTime: setTime, addTime: addTime, setWeather: setWeather, cycleWeather: cycleWeather,
     label: label, clockText: clockText, WEATHER: WEATHER,
-    get tod() { return S.tod; }, get weather() { return S.weather; }, get night() { return S.night; },
+    flashNow: function () { flashPulse = 1; flashT = 0; thunderT = 0.5; thunderVol = 0.6; },
+    get tod() { return S.tod; }, get weather() { return S.weather; }, get night() { return S.night; }, get flash() { return S.flash || 0; },
   };
 })(window.NC = window.NC || {});

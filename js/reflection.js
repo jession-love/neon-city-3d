@@ -17,6 +17,7 @@
     uDistort: { value: 0.004 },
     uFade: { value: 260 },
     uTime: { value: 0 },
+    uCloudSh: { value: 0 },
   };
   const normal = new THREE.Vector3(0, 1, 0);
   const plane = new THREE.Vector3(0, 0.05, 0);
@@ -59,11 +60,12 @@
       sh.uniforms.uDistort = uniforms.uDistort;
       sh.uniforms.uFade = uniforms.uFade;
       sh.uniforms.uTime = uniforms.uTime;
+      sh.uniforms.uCloudSh = uniforms.uCloudSh;
       sh.vertexShader = sh.vertexShader
         .replace('void main() {', 'varying vec3 vReflW;\nvoid main() {')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vReflW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('void main() {', 'uniform sampler2D uRefl; uniform mat4 uTexMat; uniform float uWet, uWaterK, uDistort, uFade, uTime;\nvarying vec3 vReflW;\nvoid main() {')
+        .replace('void main() {', 'uniform sampler2D uRefl; uniform mat4 uTexMat; uniform float uWet, uWaterK, uDistort, uFade, uTime, uCloudSh;\nvarying vec3 vReflW;\nvoid main() {')
         .replace('#include <output_fragment>', [
           '{',
           '  float baseK = ' + kExpr + ' * ' + k.toFixed(3) + ';',
@@ -88,6 +90,14 @@
           '    }',
           '  }',
           '}',
+          '// 地面云影：世界坐标双频云噪声随时间缓慢漂移，压暗地面/铺装/水面',
+          'if (uCloudSh > 0.001) {',
+          '  vec2 cp = vReflW.xz * 0.0052 + vec2(uTime * 0.045, uTime * 0.022);',
+          '  float c1 = sin(cp.x * 2.1 + sin(cp.y * 1.7) * 1.3) * 0.5 + 0.5;',
+          '  float c2 = sin(cp.y * 2.7 - cp.x * 0.9 + 1.3) * 0.5 + 0.5;',
+          '  float cn = smoothstep(0.30, 0.86, c1 * 0.6 + c2 * 0.4);',
+          '  outgoingLight *= 1.0 - uCloudSh * cn;',
+          '}',
           '#include <output_fragment>',
         ].join('\n'));
     };
@@ -99,6 +109,7 @@
     hideMeshes.length = 0;
     injected.clear();
     if (NC._waterMat) inject(NC._waterMat, { k: 1.0, water: true });
+    if (NC._puddleMat) inject(NC._puddleMat, { k: 1.4 });
     const addMesh = function (m, k, skipInject) {
       if (!m) return;
       hideMeshes.push(m);
@@ -126,6 +137,8 @@
     R.enabled = scale > 0;
     if (scale > 0) R.setSize(W, H);
   };
+  // 白天云量 → 地面云影强度（0 关闭；夜间由 Env 传 0）
+  R.setCloud = function (k) { uniforms.uCloudSh.value = k || 0; };
 
   R.update = function (wet) {
     lastWet = wet || 0;

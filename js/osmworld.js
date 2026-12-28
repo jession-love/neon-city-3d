@@ -73,20 +73,23 @@
   // ============================================================ 立面贴图（256px = 4 列 × 4 层；幕墙 8 × 8）
   // ---------------- G 批：楼上窗户视差室内（Interior Mapping 注入立面材质） ----------------
   const winRoomU = [];
+  const winTimeU = { value: 0 };
   NC.syncWindowRoom = function (night) {
     const n = night === undefined ? (NC.Env ? NC.Env.night : 0.8) : night;
     for (let i = 0; i < winRoomU.length; i++) winRoomU[i].value = n;
+    winTimeU.value = performance.now() * 0.001;
   };
   function applyWindowRoom(mat, box, isGlass) {
     const uNight = { value: NC.Env ? NC.Env.night : 0.8 };
     winRoomU.push(uNight);
     mat.onBeforeCompile = function (shader) {
       shader.uniforms.uWinNightR = uNight;
+      shader.uniforms.uWinTimeR = winTimeU;
       shader.uniforms.uWinBoxR = { value: new THREE.Vector4(box ? box[0] : 0.12, box ? box[1] : 0.2, box ? box[2] : 0.45, 0) };
-      mat.customProgramCacheKey = function () { return isGlass ? 'nc-win-para-glass-v2' : 'nc-win-para-v2'; };
+      mat.customProgramCacheKey = function () { return isGlass ? 'nc-win-para-glass-v3' : 'nc-win-para-v3'; };
       const head = [
         'varying vec3 vWinW; varying vec3 vWinN;',
-        'uniform float uWinNightR; uniform vec4 uWinBoxR;',
+        'uniform float uWinNightR; uniform float uWinTimeR; uniform vec4 uWinBoxR;',
       ].join('\n');
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWinW; varying vec3 vWinN;')
@@ -121,6 +124,21 @@
         '      float blend = inside * edge * 0.86;',
         '      diffuseColor.rgb = mix(diffuseColor.rgb, roomC, blend);',
         '      vec3 emNew = emissive * emIn;',
+        '      // 夜间窗内细节：随机百叶 / 站姿人影 / 电视蓝光（按窗格哈希决定，白天弱化）',
+        '      vec2 cellId = floor(vUv * ' + (isGlass ? 'vec2(8.0)' : 'vec2(6.0, 4.0)') + ');',
+        '      float wRnd = fract(sin(dot(cellId, vec2(127.1, 311.7))) * 43758.5453);',
+        '      float patK = mix(0.35, 1.0, uWinNightR);',
+        '      float blind = step(0.52, wRnd) * smoothstep(0.42, 0.62, 0.5 + 0.5 * sin(uvIn.y * 34.0 + wRnd * 6.0));',
+        '      float blindK = 1.0 - 0.42 * blind * patK;',
+        '      roomC *= blindK; emNew *= blindK;',
+        '      float hasP = step(0.80, fract(wRnd * 7.13));',
+        '      vec2 puv = (uvIn - vec2(0.46 + 0.12 * fract(wRnd * 3.7), 0.30)) * vec2(1.0, 0.55);',
+        '      float pSh = hasP * (1.0 - smoothstep(0.07, 0.16, length(puv))) * patK;',
+        '      roomC *= (1.0 - 0.58 * pSh); emNew *= (1.0 - 0.42 * pSh);',
+        '      float hasTV = step(0.90, fract(wRnd * 13.7));',
+        '      float tvF = 0.65 + 0.35 * sin(uWinTimeR * (5.0 + wRnd * 6.0) + wRnd * 31.0);',
+        '      vec3 tvC = vec3(0.16, 0.32, 0.62) * hasTV * tvF * uWinNightR;',
+        '      roomC += tvC * 0.45; emNew += tvC * 0.6;',
         '      totalEmissiveRadiance = mix(totalEmissiveRadiance, emNew, blend);',
         '    }',
       ].join('\n');
@@ -1559,6 +1577,59 @@
       });
       scene.add(fgPark.mesh(parkMat, false));
     }
+
+    // 雨天局部积水洼：沿城区道路靠路缘低洼处铺椭圆深色水面（单 Mesh，随湿度淡入，接入平面反射）
+    (function () {
+      const q = new QuadGeo();
+      let count = 0;
+      const NSEG = 9;
+      for (let i = 0; i < C.r.length; i++) {
+        const r = C.r[i], cls = r[0];
+        if (cls > 5 || (r[1] & 1)) continue;   // 跳过步行道与桥梁
+        const rc = ROAD[cls] || ROAD[5];
+        const hw = rc.w * 0.5;
+        for (let k = 2; k < r.length - 2; k += 2) {
+          const ax = r[k], az = r[k + 1], bx = r[k + 2], bz = r[k + 3];
+          const cx0 = (ax + bx) * 0.5, cz0 = (az + bz) * 0.5;
+          if (Math.abs(cx0 + 498) > 1700 || Math.abs(cz0 + 287) > 1700) continue;  // 仅核心城区
+          const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+          if (L < 7) continue;
+          const h = Math.abs(Math.sin(ax * 12.9898 + az * 78.233 + k) * 43758.5453) % 1;
+          if (h > 0.24) continue;
+          const tx = dx / L, tz = dz / L, nx = -tz, nz = tx;
+          const h2 = Math.abs(Math.sin(ax * 3.7 + az * 9.1 + k * 1.7) * 43758.5453) % 1;
+          const side = h2 < 0.5 ? -1 : 1;
+          const along = (0.18 + h2 * 0.64) * L;
+          const off = side * (hw - 1.3 - h2 * 0.7);
+          const px = ax + tx * along + nx * off, pz = az + tz * along + nz * off;
+          const rAlong = 1.5 + h2 * 2.0, rCross = 0.8 + h2 * 1.0;
+          const y = rc.y + 0.006 + (count % 4) * 0.0005;
+          for (let s = 0; s < NSEG; s++) {
+            const a0 = s / NSEG * Math.PI * 2, a1 = (s + 1) / NSEG * Math.PI * 2;
+            const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+            const x0 = px + tx * c0 * rAlong + nx * s0 * rCross, z0 = pz + tz * c0 * rAlong + nz * s0 * rCross;
+            const x1 = px + tx * c1 * rAlong + nx * s1 * rCross, z1 = pz + tz * c1 * rAlong + nz * s1 * rCross;
+            const k0 = q.p.length / 3;
+            q.p.push(px, y, pz, x0, y, z0, x1, y, z1);
+            q.n.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+            q.uv.push(0.5, 0.5, 0.5 + c0 * 0.5, 0.5 + s0 * 0.5, 0.5 + c1 * 0.5, 0.5 + s1 * 0.5);
+            q.c.push(1, 1, 1, 1, 1, 1, 1, 1, 1);
+            q.i.push(k0, k0 + 2, k0 + 1);
+          }
+          count++;
+        }
+      }
+      if (q.p.length) {
+        const pMat = new THREE.MeshStandardMaterial({
+          color: 0x060c11, roughness: 0.035, metalness: 0.0, envMapIntensity: 1.05,
+          transparent: true, opacity: 0, depthWrite: false,
+          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        });
+        const pm = q.mesh(pMat, false); pm.renderOrder = 1; scene.add(pm);
+        NC._puddleMat = pMat; NC._puddleMesh = pm;
+      }
+      NC.__PUDDLE = count;
+    })();
 
     _wp('junction');
     // ---------------------------------------------------------- 建筑（分块合并，控制 draw call）

@@ -119,6 +119,7 @@ window.NC = {};
   NC.audio = (function () {
     let ctx = null, master = null, engine = null, sirenOsc = null, sirenGain = null, sirenPhase = 0, noiseBuffer = null, radioRt = 0, radioStep = 0;
     let ambSrc = null, ambFlt = null, ambGain = null, ambZone = '';
+    let rainSrc = null, rainFlt = null, rainGain = null, rainLvl = 0;
     function makeNoise(dur) {
       const len = Math.floor(ctx.sampleRate * dur);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -269,6 +270,31 @@ window.NC = {};
         noise(0.5, 0.18 * v, 2600, 900, 'highpass', delay + 0.24);
       },
       hurt() { tone(220, 0.14, 0.22, 'square', 90); },
+      // 雷声：低频轰鸣 + 次声 + 延迟滚雷
+      thunder(v) {
+        v = v || 0.6;
+        noise(0.9, 0.42 * v, 900, 120, 'lowpass', 0);
+        noise(2.6, 0.55 * v, 220, 36, 'lowpass', 0.03);
+        tone(46, 1.8, 0.30 * v, 'sine', 26, 0.06);
+        noise(1.5, 0.18 * v, 1800, 240, 'bandpass', 0.3);
+      },
+      // 雨声：循环带通噪声，增益随雨量平滑变化
+      rain(level) {
+        if (!ctx) return;
+        level = Math.max(0, Math.min(1, level || 0));
+        if (level > 0.01 && !rainSrc) {
+          try {
+            rainSrc = ctx.createBufferSource(); rainSrc.buffer = noiseBuffer; rainSrc.loop = true;
+            rainFlt = ctx.createBiquadFilter(); rainFlt.type = 'bandpass'; rainFlt.frequency.value = 1650; rainFlt.Q.value = 0.55;
+            rainGain = ctx.createGain(); rainGain.gain.value = 0;
+            rainSrc.connect(rainFlt); rainFlt.connect(rainGain); rainGain.connect(master); rainSrc.start();
+          } catch (e) { return; }
+        }
+        if (!rainGain) return;
+        if (Math.abs(level - rainLvl) < 0.02) return;
+        rainLvl = level;
+        rainGain.gain.setTargetAtTime(level * 0.15, ctx.currentTime, 0.45);
+      },
       wasted() { tone(320, 1.4, 0.26, 'sawtooth', 40); noise(0.6, 0.35, 400, 60); },
       pickup() { tone(880, 0.09, 0.2, 'sine'); tone(1320, 0.14, 0.2, 'sine', null, 0.08); },
       ui() { tone(660, 0.08, 0.18, 'triangle'); },

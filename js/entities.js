@@ -3,8 +3,21 @@
   'use strict';
 
   // ======================= 车辆 =======================
-  // 夜间车灯体积光（共享几何与材质，按距离动态开关）
-  let BEAM_GEO = null, BEAM_MAT = null;
+  // 夜间车灯体积光 + 地面光池（共享几何与材质，按距离动态开关）
+  let BEAM_GEO = null, BEAM_MAT = null, POOL_GEO = null, POOL_MAT = null, TAIL_MAT = null, POOL_TEX = null;
+  function poolTexture(kind) {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 78, 4, 32, 78, 76);
+    if (kind === 'tail') {
+      gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.42)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    } else {
+      gr.addColorStop(0, 'rgba(255,255,255,0.98)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.72, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    }
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 128);
+    const t = new THREE.CanvasTexture(c); t.needsUpdate = true;
+    return t;
+  }
   class Vehicle {
     constructor(type, color, x, z, angle, opts) {
       opts = opts || {};
@@ -36,9 +49,21 @@
           BEAM_GEO = new THREE.ConeGeometry(1.6, 11, 12, 1, true);
           BEAM_GEO.rotateX(-Math.PI / 2); BEAM_GEO.translate(0, 0, 5.5);
           BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+          // 地面光池：贴地椭圆渐变（前灯暖白 / 尾灯红），共享几何与材质
+          POOL_GEO = new THREE.PlaneGeometry(1, 1); POOL_GEO.rotateX(-Math.PI / 2);
+          POOL_TEX = poolTexture('head');
+          POOL_MAT = new THREE.MeshBasicMaterial({ map: POOL_TEX, color: 0xffe2a8, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+          TAIL_MAT = new THREE.MeshBasicMaterial({ map: POOL_TEX, color: 0xff2f22, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
         }
         const g = new THREE.Group(), hx = (this.spec.w || 1.9) * 0.34, hz = (this.spec.l || 4.4) * 0.48;
         for (const sx of [-1, 1]) { const c = new THREE.Mesh(BEAM_GEO, BEAM_MAT); c.position.set(sx * hx, 0.62, hz); g.add(c); }
+        const W0 = this.spec.w || 1.9, L0 = this.spec.l || 4.4;
+        // 前灯地面光池：车头前方拉长椭圆
+        const hp = new THREE.Mesh(POOL_GEO, POOL_MAT);
+        hp.position.set(0, 0.095, hz + L0 * 1.1); hp.scale.set(W0 * 2.4, 1, L0 * 2.6); hp.renderOrder = 3; g.add(hp);
+        // 尾灯地面红光：车尾小范围
+        const tp = new THREE.Mesh(POOL_GEO, TAIL_MAT);
+        tp.position.set(0, 0.09, -hz - L0 * 0.26); tp.scale.set(W0 * 1.3, 1, L0 * 0.7); tp.renderOrder = 3; g.add(tp);
         this.mesh.add(g); this._beams = g;
       }
       if (this._beams) this._beams.visible = !!on;
