@@ -19,6 +19,7 @@
   const L = NC.Loader = {
     ready: false, legacy: false, manifest: null, meta: null,
     buffers: {}, uris: {}, loadedBytes: 0, totalBytes: 0, restDone: false,
+    _inflight: {}, sfDone: false, onSF: null,
     load: loadAll, loadRest: loadRest, loadFallback: loadFallback,
     loadCity: loadCity, loadDraco: loadDraco,
     buf: getBuf, uri: getUri,
@@ -137,7 +138,7 @@
 
   function fetchPkgs(tier, onProgress) {
     const pkgs = L.manifest.pkgs || {};
-    const names = Object.keys(pkgs).filter(function (p) { return (pkgs[p].tier || 0) === tier && !L.buffers[p]; });
+    const names = Object.keys(pkgs).filter(function (p) { return (pkgs[p].tier || 0) === tier && !L.buffers[p] && !L._inflight[p]; });
     L.totalBytes = 0;
     for (const n of names) L.totalBytes += pkgs[n].bytes;
     L.loadedBytes = 0; L._pkgLoaded = {};
@@ -147,6 +148,7 @@
       if (L.onProgress && L.totalBytes) L.onProgress(Math.min(1, (finishedCount / Math.max(1, names.length)) * 0.4 + (L.loadedBytes / L.totalBytes) * 0.6));
     };
     return Promise.all(names.map(function (pkg) {
+      L._inflight[pkg] = 1;
       return loadPkgSmart(pkgs[pkg].file.split('/').pop(), pkgs[pkg].bytes, function (n) {
         L._pkgLoaded[pkg] = (L._pkgLoaded[pkg] || 0) + n;
         L.loadedBytes = 0;
@@ -154,10 +156,29 @@
         report();
       }).then(function (buf) {
         if (buf) L.buffers[pkg] = buf;
+        delete L._inflight[pkg];
         finishedCount++;
         report();
-      });
+      }, function (e) { delete L._inflight[pkg]; throw e; });
     }));
+  }
+
+  // 新角色包（sfGirls）与首屏核心包并行下载：不阻塞进游戏，下载完立即并入资源并通知角色系统优先解析
+  function startSf(manifest) {
+    const pkgs = (manifest && manifest.pkgs) || {};
+    const names = Object.keys(pkgs).filter(function (p) { return p === 'sfGirls' && !L.buffers[p] && !L._inflight[p]; });
+    if (!names.length) { L.sfDone = true; return Promise.resolve(); }
+    for (const n of names) L._inflight[n] = 1;
+    return Promise.all(names.map(function (p) {
+      return loadPkgSmart(pkgs[p].file.split('/').pop(), pkgs[p].bytes).then(function (buf) {
+        if (buf) L.buffers[p] = buf;
+        delete L._inflight[p];
+      }, function (e) { delete L._inflight[p]; console.warn('sf pkg failed', p, e); });
+    })).then(function () {
+      L.sfDone = true;
+      if (L.ready) assemble();
+      if (L.onSF) L.onSF();
+    });
   }
 
   function assemble() {
@@ -252,6 +273,7 @@
         L.manifest = r[0]; L.meta = r[1];
         const items = r[0].items || {};
         for (const k in items) { const it = items[k]; if (!byVar[it.var]) byVar[it.var] = {}; setPath(byVar[it.var], it.path, it); }
+        startSf(r[0]);
         return fetchPkgs(0, onProgress);
       })
       .then(function () {

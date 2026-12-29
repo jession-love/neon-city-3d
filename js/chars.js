@@ -195,15 +195,20 @@
   }
   const SF_FEMALES = ['SF_Urban', 'SF_Nova', 'SF_College', 'SF_Arianna', 'SF_Beach', 'SF_Fit'];
   function pickRpmFemale() {
-    // 新接入的都市夏日角色占女性路人的一半以上，确保街上能明显看到
+    // 新接入的都市女性角色占女性路人的绝大多数，确保街上能明显看到
     const ready = SF_FEMALES.filter(function (id) { return !!Chars._glb[id]; });
-    if (ready.length && Math.random() < 0.58) return pick(ready);
+    if (ready.length && Math.random() < 0.8) return pick(ready);
     return pick(RPM_FEMALES.filter(function (id) { return id.indexOf('SF_') !== 0; }));
+  }
+  function randomSFLook() {
+    const ready = SF_FEMALES.filter(function (id) { return !!Chars._glb[id]; });
+    if (!ready.length) return null;
+    return { model: pick(ready), acc: rollAcc() };
   }
   function randomLook() {
     const rpm = Math.random() < 0.86;
     // 女性分支直接取模型 ID，避免把字符串再传进 pick() 导致随机截成一个字符
-    const model = rpm ? (Math.random() < 0.64 ? pick(RPM_MALES) : pickRpmFemale()) : pick(CIV);
+    const model = rpm ? (Math.random() < 0.56 ? pick(RPM_MALES) : pickRpmFemale()) : pick(CIV);
     return { model: model, acc: rpm ? rollAcc() : null };
   }
   function randomMaleLook() {
@@ -330,7 +335,7 @@
     ready: false, clips: new Map(), clipsRpm: new Map(), _glb: {}, _tpl: new Map(), _tplKeys: [], missing: [],
     MODELS: MODELS, POLICE: POLICE, SWAT: SWAT, CIV: CIV, OUTFITS: OUTFITS, PLAYER_DEFAULT: PLAYER_DEFAULT, RPM_MALES: RPM_MALES, RPM_FEMALES: RPM_FEMALES,
     // 首屏只解析主角/剧情/首批路人与警察所需造型，其余后台分帧预取，避免几十个 GLB 阻塞进游戏
-    CORE: [PLAYER_DEFAULT, 'RPM_Male_02', 'RPM_Male_03', 'RPM_Female_01', 'SF_Urban', 'Police_Male_01', 'Male_Adult_04'],
+    CORE: [PLAYER_DEFAULT, 'RPM_Male_02', 'RPM_Male_03', 'RPM_Female_01', 'SF_Urban', 'SF_Nova', 'SF_College', 'SF_Arianna', 'SF_Beach', 'SF_Fit', 'Police_Male_01', 'Male_Adult_04'],
     _pending: [], _preloading: false,
     init: function (onProgress) {
       const D = window.NC_RB || { chars: {}, anims: null };
@@ -366,6 +371,25 @@
         const cr = (window.NC_RB && window.NC_RB.chars) || {}, rr = (window.NC_RPM && window.NC_RPM.chars) || {};
         for (const k in cr) if (!Chars._scheduled[k]) { Chars._scheduled[k] = 1; Chars._pending.push([k, cr[k]]); }
         for (const k in rr) if (!Chars._scheduled[k]) { Chars._scheduled[k] = 1; Chars._pending.push([k, rr[k]]); }
+        if (Chars._pending.length && Chars._pending.some(function (j) { return j[0].indexOf('SF_') === 0; })) {
+          Chars._pending.sort(function (a, b) {
+            const fa = a[0].indexOf('SF_') === 0 ? 0 : 1, fb = b[0].indexOf('SF_') === 0 ? 0 : 1;
+            return fa - fb;
+          });
+        }
+      }
+      // 新角色（SF_*）优先解析：越早可用，街上越早出现，不必等全部 RPM/Rocketbox 角色解析完
+      function sortPending() {
+        Chars._pending.sort(function (a, b) {
+          const fa = a[0].indexOf('SF_') === 0 ? 0 : 1, fb = b[0].indexOf('SF_') === 0 ? 0 : 1;
+          return fa - fb;
+        });
+      }
+      sortPending();
+      function sfReadyCount() {
+        let n = 0;
+        for (let i = 0; i < SF_FEMALES.length; i++) if (Chars._glb[SF_FEMALES[i]]) n++;
+        return n;
       }
       function step() {
         scheduleNew();
@@ -376,7 +400,18 @@
           return;
         }
         const job = Chars._pending.shift();
-        parseGLB(b64buf(job[1])).then(function (g) { Chars._glb[job[0]] = g; })
+        parseGLB(b64buf(job[1])).then(function (g) {
+          Chars._glb[job[0]] = g;
+          // 新角色（SF_*）陆续就绪：第 1 个、3 个、6 个到齐各通知一次，街上尽早换成新角色
+          if (job[0].indexOf('SF_') === 0) {
+            const n = sfReadyCount(), prev = Chars._sfSeen || 0;
+            if (n >= SF_FEMALES.length) Chars._sfFired = true;
+            if (n > prev && (prev === 0 || (prev < 3 && n >= 3) || n >= SF_FEMALES.length)) {
+              Chars._sfSeen = n;
+              if (Chars.onSFReady) Chars.onSFReady();
+            }
+          }
+        })
           .catch(function (e) { console.warn('chars preload failed', job[0], e); })
           .then(function () { setTimeout(step, 45); });
       }
@@ -720,6 +755,8 @@
     },
 
     randomLook: randomLook,
+    randomSFLook: randomSFLook,
+    SF_FEMALES: SF_FEMALES,
     randomMaleLook: randomMaleLook,
     randomFemaleLook: randomFemaleLook,
     randomCopLook: randomCopLook,

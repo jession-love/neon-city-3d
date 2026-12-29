@@ -552,7 +552,7 @@
     return [blk.cx - hx, blk.cz + hz - (tt - s2)];
   }
   const PAD = 0.95;
-  function spawnPed(initial) {
+  function spawnPed(initial, forcedLook) {
     const fx = G.focusX(), fz = G.focusZ();
     const cands = NC.nearBlocks ? NC.nearBlocks(fx, fz, initial ? 12 : 34, initial ? 80 : 105) : [];
     for (let t = 0; t < 40; t++) {
@@ -566,7 +566,7 @@
       const q = blockPoint(blk, tt, PAD);
       if (NC.inWater(q[0], q[1]) || NC.hitAABB(q[0], q[1], 0.45)) continue;
       if (!initial && Math.hypot(q[0] - fx, q[1] - fz) < 28) continue;
-      const p = new NC.Ped(scene, null, NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg());
+      const p = new NC.Ped(scene, null, forcedLook || (NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg()));
       p.setBlock(blk.cx, blk.cz, tt, dir, blk.hx + PAD, blk.hz + PAD);
       G.peds.push(p);
       return p;
@@ -581,7 +581,7 @@
       }
       if (!ok) continue;
       const tt = NC.rand(0, 4 * (hx + hz)), dir = Math.random() < 0.5 ? 1 : -1;
-      const p = new NC.Ped(scene, null, NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg());
+      const p = new NC.Ped(scene, null, forcedLook || (NC.Chars && NC.Chars.ready ? NC.Chars.randomLook() : randomPedCfg()));
       p.setBlock(cx, cz, tt, dir, hx, hz);
       G.peds.push(p);
       return p;
@@ -3930,15 +3930,39 @@
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     // 第二阶段角色解析完成后，逐步替换一半旧路人，让新造型自然出现在街景里
-    if (NC.Chars) NC.Chars.onReady = function () {
-      for (const p of G.peds) {
-        if (p.dead || p.homie || p.isCop || p.gang || p.mil || p.story) continue;
-        const m = p.ch && (p.ch.model || (p.ch.cfg && p.ch.cfg.model));
-        if (m && m.indexOf('SF_') !== 0 && Math.random() < 0.5) p.remove = true;
-      }
-    };
+    if (NC.Chars) {
+      let sfRuns = 0;
+      const sfCaps = [4, 10, 10];
+      const swapToSF = function () {
+        if (sfRuns >= sfCaps.length) return;
+        const cap = sfCaps[sfRuns++];
+        const fx = G.focusX(), fz = G.focusZ();
+        let nearNeed = 0;
+        for (const p of G.peds) {
+          if (p.dead || p.homie || p.isCop || p.gang || p.mil || p.story) continue;
+          const m = p.ch && (p.ch.model || (p.ch.cfg && p.ch.cfg.model)) || '';
+          if (m.indexOf('SF_') === 0) continue;
+          const d = Math.hypot(p.x - fx, p.z - fz);
+          // 玩家附近的路人优先换成新角色，让玩家一进场就能在街角看到
+          if (d < 95 && nearNeed < cap) { p.remove = true; nearNeed++; }
+          else if (sfRuns === sfCaps.length && Math.random() < 0.25) p.remove = true;
+        }
+        for (let k = 0; k < nearNeed; k++) {
+          const look = NC.Chars.randomSFLook ? NC.Chars.randomSFLook() : null;
+          spawnPed(true, look || undefined);
+        }
+      };
+      NC.Chars.onSFReady = swapToSF;
+      NC.Chars.onReady = swapToSF;
+    }
     // 第二阶段资源（其余人物模型）进游戏后后台下载，下载后由 Chars.preload 自动预取
-    if (NC.Loader && NC.Loader.loadRest) NC.Loader.loadRest();
+    // 新角色包（sfGirls）已与首屏并行下载：到达时通知角色系统立刻优先解析
+    if (NC.Loader) {
+      NC.Loader.onSF = function () {
+        if (NC.Chars && NC.Chars.ready) NC.Chars.preload();
+      };
+      if (NC.Loader.loadRest) NC.Loader.loadRest();
+    }
     requestAnimationFrame(frame);
   }
   let dlP = 0, cp = 0, pp = 0, ctyP = 0, drcP = 0;
