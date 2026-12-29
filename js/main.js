@@ -405,7 +405,8 @@
     for (const p of G.peds) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); }
     for (const pr of G.proj) scene.remove(pr.mesh);
     G.vehicles = []; G.peds = []; G.bullets = []; G.proj = [];
-    storyGang = []; storyNpcs.clear();
+    storyGang = []; storyNpcs.clear(); storyCars.clear();
+    G.storyShots = 0;
     for (const sp of W().parked) addVehicle(new NC.Vehicle(sp.type, sp.color, sp.x, sp.z, sp.angle, { driver: 'none' }));
     for (let i = 0; i < 28; i++) spawnTraffic(true);
     for (let i = 0; i < 40; i++) spawnPed(true);
@@ -1235,6 +1236,7 @@
       scarePeds(player.x, player.z, 16);
       return;
     }
+    G.storyShots = (G.storyShots || 0) + 1;
     if (player.reloadT > 0) return;
     if (player.mag[player.weapon] <= 0) {
       if (player.ammo[player.weapon] > 0) { startReload(); return; }
@@ -2598,6 +2600,24 @@
     if (rx * rx + rz * rz > 450 * 450) v.removeMe = true;
   }
 
+  // 剧情追逐车：沿路点加速逃离，被贴近或打伤后减速，逼停由 StoryAPI.chaseCar 判定
+  function updateStoryFlee(v, dt) {
+    const ai = v.ai;
+    const wps = ai.wps || [];
+    if (!wps.length) { v.throttle = 0; v.brake = 1; v.handbrake = true; return; }
+    let tp = wps[ai.idx % wps.length];
+    let dx = tp.x - v.x, dz = tp.z - v.z, d = Math.hypot(dx, dz);
+    if (d < 16) { ai.idx = (ai.idx + 1) % wps.length; tp = wps[ai.idx]; dx = tp.x - v.x; dz = tp.z - v.z; d = Math.hypot(dx, dz) || 1; }
+    const diff = NC.wrap(Math.atan2(dx, dz) - v.angle);
+    v.steerInput = NC.clamp(diff * 2.2, -1, 1);
+    v.reverse = false; v.handbrake = false;
+    const want = (ai.baseSpeed || 17) * (Math.abs(diff) > 0.65 ? 0.55 : 1);
+    v.throttle = v.speed < want ? 0.85 : 0;
+    v.brake = v.speed > want + 3 ? 0.5 : 0;
+    if (Math.abs(v.speed) < 1.2) { ai.stuckT = (ai.stuckT || 0) + dt; if (ai.stuckT > 1.5) { ai.reverseT = 1.0; ai.stuckT = 0; } } else ai.stuckT = 0;
+    if (ai.reverseT > 0) { ai.reverseT -= dt; v.reverse = true; v.steerInput = -v.steerInput; v.throttle = 0; v.brake = 1; }
+  }
+
   function updatePolice(v, dt) {
     const ai = v.ai;
     if (ai.mode === 'leave') {
@@ -2785,7 +2805,8 @@
         if (v.deadT > 18) removeVehicle(v);
         continue;
       }
-      if (v.driver === 'traffic') updateTraffic(v, dt);
+      if (v.ai && v.ai.mode === 'storyFlee') updateStoryFlee(v, dt);
+      else if (v.driver === 'traffic') updateTraffic(v, dt);
       else if (v.driver === 'police') updatePolice(v, dt);
       else if (v.driver === 'army') updateArmyVehicle(v, dt);
       // 夜间车灯体积光（仅近处行驶车辆，共享几何避免开销）
@@ -3578,6 +3599,7 @@
 
   // ============================================================ 剧情系统接口（供 js/story.js 调用）
   const storyNpcs = new Map();
+  const storyCars = new Map();
   let storyGang = [];
   // 在 (x,z) 附近找一个不在建筑/水里的落脚点
   function freeSpot(x, z, r0, r1) {
@@ -3649,6 +3671,35 @@
     if (removeAll) for (const p of storyGang) if (!p.dead) p.remove = true;
     storyGang = [];
   }
+  function storySpawnCar(id, type, x, z, ang, o) {
+    o = o || {};
+    storyRemoveCar(id);
+    const v = new NC.Vehicle(type || 'suv', o.color || 0x252832, x, z, ang || 0, { driver: o.flee ? 'traffic' : 'none' });
+    if (o.flee) v.ai = { mode: 'storyFlee', wps: o.wps || [], idx: 0, baseSpeed: o.speed || 17, stuckT: 0, reverseT: 0 };
+    addVehicle(v);
+    storyCars.set(id, { v: v, closeT: 0 });
+    return v;
+  }
+  function storyRemoveCar(id) {
+    const r = storyCars.get(id); if (!r) return;
+    removeVehicle(r.v);
+    storyCars.delete(id);
+  }
+  function storyChaseCar(id, dt) {
+    const r = storyCars.get(id);
+    if (!r) return { active: false, stopped: true };
+    const v = r.v;
+    if (!v || v.dead) return { active: false, dead: true };
+    if (v.driver === 'none' || !v.ai || v.ai.mode !== 'storyFlee') return { active: false, stopped: true };
+    const d = Math.hypot(v.x - G.focusX(), v.z - G.focusZ());
+    if (d < 15 || v.hp < v.spec.hp * 0.6) r.closeT = (r.closeT || 0) + (dt || 0.016);
+    else r.closeT = Math.max(0, (r.closeT || 0) - (dt || 0.016) * 0.4);
+    if (r.closeT >= 2.5 || v.hp < v.spec.hp * 0.3) {
+      v.driver = 'none'; v.ai = null; v.handbrake = true; v.throttle = 0; v.brake = 1;
+      return { active: false, stopped: true };
+    }
+    return { active: true, dist: Math.round(d), hp: Math.round(v.hp), closeT: r.closeT };
+  }
   const storyApi = {
     notify: notify,
     marker(x, z, color) {
@@ -3697,6 +3748,24 @@
     },
     // 剧情 NPC 可见性：室内 NPC 只在玩家进入对应室内单元时显示
     syncNpcs() { for (const r of storyNpcs.values()) { if (r.p && !r.p.remove) r.p.mesh.visible = r.cell ? (r.cell === insideCell) : true; } },
+    // 扩展：剧情载具 / 护送 / 潜行 / 结局控制
+    spawnStoryCar: storySpawnCar,
+    removeStoryCar: storyRemoveCar,
+    storyCarPos(id) {
+      const r = storyCars.get(id); if (!r || !r.v) return null;
+      const v = r.v;
+      return { x: v.x, z: v.z, ang: v.angle, hp: v.hp, speed: v.speed, dead: !!v.dead, driver: v.driver };
+    },
+    chaseCar: storyChaseCar,
+    npcSetPos(id, x, z) {
+      const r = storyNpcs.get(id); if (!r || !r.p || r.p.remove) return;
+      r.p.x = x; r.p.z = z; r.p.mesh.position.x = x; r.p.mesh.position.z = z; r.p.mesh.position.y = NC.groundH(x, z);
+    },
+    npcHp(id) { const r = storyNpcs.get(id); return r && r.p ? (r.p.hp <= 0 ? 0 : r.p.hp / (r.p.maxHp || 1)) : 0; },
+    shots() { return G.storyShots || 0; },
+    money() { return player.money; },
+    setTime(h) { if (NC.Env && NC.Env.setTime) NC.Env.setTime(h); },
+    clearWanted() { G.wanted = 0; G.heat = 0; clearPolice(); },
   };
 
   // ============================================================ 流程控制
