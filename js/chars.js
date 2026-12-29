@@ -193,14 +193,18 @@
     const p = Math.random();
     return p < 0.20 ? 'glasses' : p < 0.32 ? 'cap' : p < 0.43 ? 'bag' : null;
   }
+  const SF_FEMALES = ['SF_Skylar', 'SF_Fitness', 'SF_College', 'SF_Athletic', 'SF_Beach', 'SF_Ava'];
   function pickRpmFemale() {
-    const id = pick(RPM_FEMALES);
-    // tier1 新角色 GLB 尚未解析完成时回退到首批女性，避免出现兜底造型
-    return id.indexOf('SF_') === 0 && !Chars._glb[id] ? RPM_FEMALES[0] : id;
+    // 新接入的都市夏日角色占女性路人的一半以上，确保街上能明显看到
+    const ready = SF_FEMALES.filter(function (id) { return !!Chars._glb[id]; });
+    if (ready.length && Math.random() < 0.58) return pick(ready);
+    return pick(RPM_FEMALES.filter(function (id) { return id.indexOf('SF_') !== 0; }));
   }
   function randomLook() {
     const rpm = Math.random() < 0.86;
-    return { model: rpm ? pick(Math.random() < 0.64 ? RPM_MALES : pickRpmFemale()) : pick(CIV), acc: rpm ? rollAcc() : null };
+    // 女性分支直接取模型 ID，避免把字符串再传进 pick() 导致随机截成一个字符
+    const model = rpm ? (Math.random() < 0.64 ? pick(RPM_MALES) : pickRpmFemale()) : pick(CIV);
+    return { model: model, acc: rpm ? rollAcc() : null };
   }
   function randomMaleLook() {
     const rpm = Math.random() < 0.85;
@@ -367,7 +371,9 @@
         scheduleNew();
         if (!Chars._pending.length) {
           if (NC.Loader && !NC.Loader.legacy && !NC.Loader.restDone) { setTimeout(step, 1500); return; }
-          Chars._preloading = false; return;
+          Chars._preloading = false;
+          if (!Chars._readyFired) { Chars._readyFired = true; if (Chars.onReady) Chars.onReady(); }
+          return;
         }
         const job = Chars._pending.shift();
         parseGLB(b64buf(job[1])).then(function (g) { Chars._glb[job[0]] = g; })

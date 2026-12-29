@@ -2182,15 +2182,17 @@
     } else {
       const outs = (NC.Chars && NC.Chars.OUTFITS) || [];
       const male = ['RPM_Male_02', 'RPM_Male_01', 'RPM_Male_03', 'RPM_Male_04', 'RPM_Male_05', 'RPM_Male_06', 'Male_Adult_12', 'Male_Adult_13', 'Business_Male_03', 'Medical_Male_01'];
-      const female = ['RPM_Female_01', 'RPM_Female_02', 'Female_Adult_01', 'Female_Adult_13', 'Female_Adult_08'];
+      const female = ['SF_Skylar', 'SF_Fitness', 'SF_College', 'SF_Athletic', 'SF_Beach', 'SF_Ava',
+        'RPM_Female_01', 'RPM_Female_02', 'Female_Adult_01', 'Female_Adult_13', 'Female_Adult_08'];
       const ids = s.kind === 'barber' ? male : female.concat(['Male_Adult_08', 'Male_Adult_10']);
-      const prices = s.kind === 'barber' ? [0, 80, 90, 100, 180, 200, 40, 90, 150, 160] : [200, 220, 160, 200, 180, 80, 90];
+      // 6 个都市夏日扫描角色免费试穿，进店即可直接切换
+      const prices = s.kind === 'barber' ? [0, 80, 90, 100, 180, 200, 40, 90, 150, 160] : [0, 0, 0, 0, 0, 0, 200, 220, 160, 200, 180, 80, 90];
       for (let i = 0; i < ids.length; i++) {
         const o = outs.filter(function (x) { return x.id === ids[i]; })[0];
         if (!o) continue;
         (function (o, p) {
           items.push({ t: o.name, d: o.desc, p: p, ok: player.cfg.model !== o.id, fn: function () { player.cfg.model = o.id; } });
-        })(o, prices[i] || 100);
+        })(o, prices[i] === undefined ? 100 : prices[i]);
       }
     }
     window.__shopItems = items;
@@ -3927,6 +3929,14 @@
     window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, busted, spawnRoadblock, syncUmbrellas, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get sun() { return sun; }, get applyShadowQuality() { return applyShadowQuality; } };
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
+    // 第二阶段角色解析完成后，逐步替换一半旧路人，让新造型自然出现在街景里
+    if (NC.Chars) NC.Chars.onReady = function () {
+      for (const p of G.peds) {
+        if (p.dead || p.homie || p.isCop || p.gang || p.mil || p.story) continue;
+        const m = p.ch && (p.ch.model || (p.ch.cfg && p.ch.cfg.model));
+        if (m && m.indexOf('SF_') !== 0 && Math.random() < 0.5) p.remove = true;
+      }
+    };
     // 第二阶段资源（其余人物模型）进游戏后后台下载，下载后由 Chars.preload 自动预取
     if (NC.Loader && NC.Loader.loadRest) NC.Loader.loadRest();
     requestAnimationFrame(frame);
