@@ -337,7 +337,9 @@
       this.umbrella = null; this.umbWant = Math.random() < 0.55;
       this.hx = 24; this.hz = 24;
       this.per = 4 * (this.hx + this.hz);
-      this.walkClip = NC.pick(['walk', 'walk2', 'walk3']);
+      // 扫描类新角色腿长与骨架略有差异，统一用抬脚更低的 walk-relaxed，避免高抬腿
+      this.walkClip = (look && typeof look.model === 'string' && look.model.indexOf('SF_') === 0)
+        ? 'walk2' : NC.pick(['walk', 'walk2', 'walk3']);
       this.idleClip = Math.random() < 0.5 ? 'idle' : 'idle2';
       this.deathClip = Math.random() < 0.72 ? 'death1' : 'death2';
       this.hitT = 0; this.shootAnimT = 0;
