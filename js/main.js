@@ -2182,7 +2182,7 @@
     } else {
       const outs = (NC.Chars && NC.Chars.OUTFITS) || [];
       const male = ['RPM_Male_02', 'RPM_Male_01', 'RPM_Male_03', 'RPM_Male_04', 'RPM_Male_05', 'RPM_Male_06', 'Male_Adult_12', 'Male_Adult_13', 'Business_Male_03', 'Medical_Male_01'];
-      const female = ['SF_Skylar', 'SF_Fitness', 'SF_College', 'SF_Athletic', 'SF_Beach', 'SF_Ava',
+      const female = ['SF_Urban', 'SF_Nova', 'SF_College', 'SF_Arianna', 'SF_Beach', 'SF_Fit',
         'RPM_Female_01', 'RPM_Female_02', 'Female_Adult_01', 'Female_Adult_13', 'Female_Adult_08'];
       const ids = s.kind === 'barber' ? male : female.concat(['Male_Adult_08', 'Male_Adult_10']);
       // 6 个都市夏日扫描角色免费试穿，进店即可直接切换
