@@ -6,7 +6,7 @@
  */
 (function (NC) {
   'use strict';
-  const S = { scene: null, W: null, treeChunks: [], propCells: [], foodGroups: [], boats: [], riverCurve: null, riverLen: 1 };
+  const S = { scene: null, W: null, treeChunks: [], propCells: [], foodGroups: [], boats: [], riverCurve: null, riverLen: 1, treeDist: 1250 };
   const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
   const tmpSphere = new THREE.Sphere();
   const ROADW = [16, 14, 12, 10, 8, 6, 4, 5.5, 2.6, 6];
@@ -392,7 +392,7 @@
   function buildStreetFurniture(scene, C, roadClr, dummy) {
     const M = {
       metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.58, envMapIntensity: 0.85 }),
-      glass: new THREE.MeshPhysicalMaterial({ color: 0x9fc2d8, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.34, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide }),
+      glass: new THREE.MeshPhysicalMaterial({ color: 0x9fc2d8, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.34, envMapIntensity: 1.6, depthWrite: false, side: THREE.FrontSide }),
       glow: new THREE.MeshStandardMaterial({ color: 0xfff2d0, emissive: 0xffdc9a, emissiveIntensity: 1.0, roughness: 0.2 }),
     };
     if (NC.Env) NC.Env.reg(M.glow, 0.04, 1.8);
@@ -765,6 +765,8 @@
       try { buildRiverBoats(scene); } catch (e) { console.error('citylife boats error', e); }
       return NC.CityLife;
     },
+    // 江景开阔区：远处的树被水面/雾遮住或极小，收紧裁剪半径可显著减少叶卡 overdraw
+    setZone: function (on) { S.treeDist = on ? 620 : 1250; },
     update: function (dt, px, pz, camera) {
       if (!S.scene) return;
       if (NC._waterNormal) { NC._waterNormal.offset.x += dt * 0.012; NC._waterNormal.offset.y += dt * 0.007; }
@@ -776,7 +778,7 @@
 
       for (let i = 0; i < S.treeChunks.length; i++) {
         const c = S.treeChunks[i], d = Math.hypot(px - c.cx, pz - c.cz);
-        const vis = d < 1250 && (!camera || frustum.intersectsSphere(c.sphere));
+        const vis = d < S.treeDist && (!camera || frustum.intersectsSphere(c.sphere));
         if (c.group.visible !== vis) c.group.visible = vis;
       }
       for (let i = 0; i < S.propCells.length; i++) {

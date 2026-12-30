@@ -566,6 +566,8 @@
           o.frustumCulled = false; o.castShadow = true;
           if (o.material) {
             o.material = o.material.clone();
+            // 透明+双面会让 Three.js 每帧切 side 并强制重编译着色器（睫毛/发丝等部件），统一改单面
+            if (o.material.transparent && o.material.side === THREE.DoubleSide) o.material.side = THREE.FrontSide;
             if (o.material.emissive) o.material.emissive.setRGB(0, 0, 0);
             if (tpl.skel === 'rpm') {
               // RPM 原材质偏塑料：收敛高光与金属度，布料/皮肤更哑光柔和
@@ -575,7 +577,7 @@
               o.material.metalness = Math.min(o.material.metalness || 0, isSkin ? 0.0 : 0.05);
               o.material.envMapIntensity = isSkin ? 0.32 : 0.40;
               if (o.material.clearcoat !== undefined) o.material.clearcoat = 0;
-              o.material.needsUpdate = true;
+              // roughness/metalness/envMapIntensity 均为 uniform，无需 needsUpdate 触发着色器重编译
             }
             o.material.userData.baseColor = o.material.color ? o.material.color.getHex() : 0xffffff;
             mats.push(o.material); meshes.push(o);
@@ -748,7 +750,9 @@
         dispose: function () {
           if (this.holder.parent) this.holder.parent.remove(this.holder);
           mixer.stopAllAction();
-          for (let i = 0; i < mats.length; i++) { mats[i].map = null; mats[i].dispose(); }
+          // 不 dispose 克隆材质：贴图本身是共享的，材质对象会随 holder 回收；
+          // 若 dispose 会让共享着色器程序 usedTimes 归零被销毁，导致每生成/回收路人都重新编译
+          for (let i = 0; i < mats.length; i++) mats[i].map = null;
         },
       };
       return ctl;

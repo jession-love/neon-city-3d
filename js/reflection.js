@@ -6,7 +6,8 @@
   'use strict';
   const R = NC.Reflection = { enabled: false, strength: 0, waterK: 0 };
   let renderer, scene, camera, mirrorCam, rt;
-  let W = 2, H = 2, scale = 0.5, lastWet = 0, time = 0;
+  let W = 2, H = 2, scale = 0.5, baseScale = 0.5, lastWet = 0, time = 0;
+  let riverZone = false, frame = 0;
   const hideMeshes = [];
   const injected = new Set();
   const uniforms = {
@@ -132,10 +133,22 @@
     rt.setSize(Math.max(2, Math.floor(W * scale)), Math.max(2, Math.floor(H * scale)));
   };
 
-  R.setQuality = function (q) {
-    scale = q === 'low' ? 0 : q === 'mid' ? 0.38 : 0.5;
-    R.enabled = scale > 0;
+  function applyScale() {
+    const s = riverZone ? Math.min(baseScale, 0.34) : baseScale;
+    if (Math.abs(s - scale) < 0.001) return;
+    scale = s;
     if (scale > 0) R.setSize(W, H);
+  }
+  R.setQuality = function (q) {
+    baseScale = q === 'low' ? 0 : q === 'mid' ? 0.38 : 0.5;
+    scale = baseScale;
+    R.enabled = scale > 0;
+    if (R.enabled) applyScale();
+  };
+  // 江景开阔区：镜像 RT 降采样 + 隔帧更新，倒影带波纹扰动，肉眼几乎无差异
+  R.setZone = function (on) {
+    riverZone = !!on;
+    if (R.enabled) applyScale();
   };
   // 白天云量 → 地面云影强度（0 关闭；夜间由 Env 传 0）
   R.setCloud = function (k) { uniforms.uCloudSh.value = k || 0; };
@@ -152,6 +165,7 @@
     uniforms.uWaterK.value = R.waterK;
     R.strength = Math.max(lastWet, R.waterK);
     if (!R.enabled || (lastWet < 0.02 && R.waterK < 0.02) || !renderer || !camera || !scene) return;
+    if (riverZone && (++frame & 1)) return;
     const cw = camera.matrixWorld;
     _view.setFromMatrixPosition(cw);
     _rot.extractRotation(cw);
@@ -170,13 +184,14 @@
     const vis = [];
     for (let i = 0; i < hideMeshes.length; i++) { vis.push(hideMeshes[i].visible); hideMeshes[i].visible = false; }
     const prevTarget = renderer.getRenderTarget();
-    const prevShadow = renderer.shadowMap.enabled;
-    renderer.shadowMap.enabled = false;
+    // 只关闭阴影贴图重绘，不改 shadowMap.enabled：否则每帧主/镜像相机交替会触发两套着色器程序反复编译
+    const prevAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(rt);
     renderer.clear();
     renderer.render(scene, mirrorCam);
     renderer.setRenderTarget(prevTarget);
-    renderer.shadowMap.enabled = prevShadow;
+    renderer.shadowMap.autoUpdate = prevAuto;
     for (let i = 0; i < hideMeshes.length; i++) hideMeshes[i].visible = vis[i];
   };
 })(window.NC = window.NC || {});

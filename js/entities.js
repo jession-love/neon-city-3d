@@ -48,7 +48,7 @@
         if (!BEAM_GEO) {
           BEAM_GEO = new THREE.ConeGeometry(1.6, 11, 12, 1, true);
           BEAM_GEO.rotateX(-Math.PI / 2); BEAM_GEO.translate(0, 0, 5.5);
-          BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+          BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xfff0c4, transparent: true, opacity: 0.055, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.FrontSide, toneMapped: false });
           // 地面光池：贴地椭圆渐变（前灯暖白 / 尾灯红），共享几何与材质
           POOL_GEO = new THREE.PlaneGeometry(1, 1); POOL_GEO.rotateX(-Math.PI / 2);
           POOL_TEX = poolTexture('head');

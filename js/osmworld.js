@@ -1081,7 +1081,9 @@
       return t;
     })();
     NC._waterNormal = wNormTex;
-    const waterMat = new THREE.MeshStandardMaterial({ color: 0x0d2628, roughness: 0.26, metalness: 0.05, normalMap: wNormTex, normalScale: new THREE.Vector2(0.4, 0.4), envMapIntensity: 0.5 });
+    // 江面满屏时 PBR+PMREM 采样开销极高；改用轻量 Lambert 保留波纹法线，
+    // 镜面倒影由 Reflection 注入提供，白天用自发光补回天光亮度
+    const waterMat = new THREE.MeshLambertMaterial({ color: 0x0d2628, normalMap: wNormTex, normalScale: new THREE.Vector2(0.4, 0.4), emissive: 0x0e3a4a, emissiveIntensity: 0.36 });
     const fgWater = new FlatGeo(); fgWater.uvOn = true; fgWater.uvScale = 0.045;
     addPolyFlat(fgWater, river, 1, 0.012, 1, 1, 1);
     // 湖泊与河道存在重叠多边形时，湖泊略低 4mm 绘制，消除共面 z-fighting 条带
@@ -1116,7 +1118,8 @@
                   0, 0, 1, 0, 1, 1, 0, 1, 0.16, 0.34, 0.36);
       }
       if (q.p.length) {
-        const fm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
+        // 泡沫带为水平铺面，使用单面避免 Three.js 透明+双面每帧两次 needsUpdate 导致着色器重编译
+        const fm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.FrontSide });
         const mesh = q.mesh(fm, false); scene.add(mesh);
         NC._foamMat = fm;
       }

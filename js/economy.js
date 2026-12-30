@@ -43,7 +43,7 @@
     root.add(bull);
     // 底盘霓虹灯
     const under = new THREE.Mesh(new THREE.PlaneGeometry(S.w * 1.25, S.l * 1.1),
-      new THREE.MeshBasicMaterial({ color: 0x8be9ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      new THREE.MeshBasicMaterial({ color: 0x8be9ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.FrontSide }));
     under.rotation.x = -Math.PI / 2; under.position.y = 0.08; root.add(under);
     // 氮气尾焰（驾驶时由 main.js 控制）
     const flames = new THREE.Group();

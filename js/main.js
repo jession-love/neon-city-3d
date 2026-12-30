@@ -100,9 +100,10 @@
         vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: [
           'varying vec3 vDir; uniform vec3 cTop; uniform vec3 cMid; uniform vec3 cHor; uniform vec3 sunDir; uniform float uTime; uniform float uNight; uniform float uCloud; uniform float uWarm; uniform float uFlash;',
-          'float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+          // 无 sin 哈希 + 3 层 FBM：云层观感基本一致，但江景满屏天空时的片元开销大幅降低
+          'float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }',
           'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }',
-          'float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * vnoise(p); p = p * 2.04 + vec2(17.3, 9.1); a *= 0.5; } return v; }',
+          'float fbm(vec2 p){ float v = 0.0, a = 0.55; for (int i = 0; i < 3; i++) { v += a * vnoise(p); p = p * 2.04 + vec2(17.3, 9.1); a *= 0.48; } return v; }',
           'void main(){',
           '  vec3 d = normalize(vDir);',
           '  float h = clamp(d.y, -1.0, 1.0);',
@@ -155,6 +156,7 @@
       })
     );
     sky.renderOrder = -10;
+    NC._sky = sky;
     scene.add(sky);
 
     // 环境反射贴图（PMREM 由渐变天空生成：车漆 / 玻璃 / 幕墙获得真实反射）
@@ -354,10 +356,10 @@
   function makeMarker(color) {
     const g = new THREE.Group();
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.35, 2.95, 36),
-      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.92, toneMapped: false, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ color, side: THREE.FrontSide, transparent: true, opacity: 0.92, toneMapped: false, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.22; g.add(ring);
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, 24, 24, 1, true),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, side: THREE.FrontSide, depthWrite: false, toneMapped: false }));
     beam.position.y = 12.2; g.add(beam);
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.5, 4), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
     cone.rotation.x = Math.PI; cone.position.y = 5.2; g.add(cone);
@@ -2268,7 +2270,7 @@
       const strut = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.06), dark); strut.position.set(sx * 0.7, -0.7, 0.3); g.add(strut);
     }
     const strip = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 0.3), new THREE.MeshBasicMaterial({ color: 0x2a4696, toneMapped: false })); strip.position.set(0, -0.45, 0.2); g.add(strip);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(5.5, 26, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xbfe4ff, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(5.5, 26, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xbfe4ff, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.FrontSide, toneMapped: false }));
     cone.position.set(0, -13.2, 0); g.add(cone);
     g.userData = { rotor: rotor, trotor: trotor, cone: cone };
     return g;
@@ -3177,6 +3179,15 @@
     sun.target.updateMatrixWorld();
     if (sky) { sky.position.set(camera.position.x, 0, camera.position.z); sky.material.uniforms.uTime.value = G.time; }
     if (NC.updateChunks) NC.updateChunks(fx, fz);
+    // 江景自适应：湘江两岸与橘子洲视野开阔、水面/天空铺满屏幕，进入轻量档避免掉帧
+    const nearRiver = !insideCell && !!NC.inWater && (
+      NC.inWater(fx + 120, fz) || NC.inWater(fx - 120, fz) ||
+      NC.inWater(fx, fz + 120) || NC.inWater(fx, fz - 120));
+    if (nearRiver !== G._riverZone) {
+      G._riverZone = nearRiver;
+      if (NC.Reflection && NC.Reflection.setZone) NC.Reflection.setZone(nearRiver);
+      if (NC.CityLife && NC.CityLife.setZone) NC.CityLife.setZone(nearRiver);
+    }
   }
 
   // ============================================================ HUD
@@ -3996,6 +4007,17 @@
       throw e;
     }
     window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, busted, spawnRoadblock, syncUmbrellas, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get sun() { return sun; }, get applyShadowQuality() { return applyShadowQuality; } };
+    // 着色器预编译：叶卡材质在树块里共享，只需临时打开一个分块即可覆盖全部材质类型，
+    // 避免进入湘江/橘子洲等新视野时首次编译阻塞主线程 1~2 秒
+    try {
+      const ct0 = performance.now();
+      const treeChunks = (NC.CityLife && NC.CityLife.treeChunks) || [];
+      const probeChunk = treeChunks.length ? treeChunks[0].group : null;
+      if (probeChunk) probeChunk.visible = true;
+      renderer.compile(scene, camera);
+      if (probeChunk) probeChunk.visible = false;
+      if (window.__NC_LOAD_T) window.__NC_LOAD_T.compile = Math.round(performance.now() - ct0);
+    } catch (e) { console.warn('shader precompile failed', e); }
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
     // 第二阶段角色解析完成后，逐步替换一半旧路人，让新造型自然出现在街景里

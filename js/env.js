@@ -313,8 +313,7 @@
     // 湘江昼夜水色与岸线泡沫
     if (NC._waterMat) {
       NC._waterMat.color.copy(_waterDay).lerp(_waterNight, k.night);
-      NC._waterMat.roughness = 0.24 + 0.08 * k.night;
-      NC._waterMat.envMapIntensity = 0.62 - 0.30 * k.night;
+      if (NC._waterMat.emissiveIntensity !== undefined) NC._waterMat.emissiveIntensity = 0.42 - 0.14 * k.night;
     }
     if (NC._foamMat) NC._foamMat.opacity = 0.46 - 0.16 * k.night;
     // 雨天局部积水洼：随湿度淡入淡出

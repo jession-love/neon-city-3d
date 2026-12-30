@@ -45,10 +45,10 @@
     const g = new THREE.Group(); g.position.set(spot.x, 0, spot.z);
     const col = d.color;
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.8, 3.4, 36),
-      new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.75, toneMapped: false, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ color: col, side: THREE.FrontSide, transparent: true, opacity: 0.75, toneMapped: false, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.14; g.add(ring);
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.3, 20, 20, 1, true),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, side: THREE.FrontSide, depthWrite: false, toneMapped: false }));
     beam.position.y = 10; g.add(beam);
     const dia = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), new THREE.MeshBasicMaterial({ color: col, toneMapped: false }));
     dia.position.y = 4.2; g.add(dia);
@@ -117,7 +117,7 @@
       const g = new THREE.Group(); g.position.set(q.x, 0, q.z);
       addBox(g, 1.1, 2.5, 0.45, 0, 1.25, 0, 0xd6cdb8, 0x8be9ff);
       const orb = addGlow(g, 0, 3.2, 0, 0x8be9ff, 0.42);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.6, 24), new THREE.MeshBasicMaterial({ color: 0x8be9ff, side: THREE.DoubleSide, transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false }));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.6, 24), new THREE.MeshBasicMaterial({ color: 0x8be9ff, side: THREE.FrontSide, transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12; g.add(ring);
       api.scene.add(g);
       steles.push({ x: q.x, z: q.z, g: g, orb: orb, got: false });

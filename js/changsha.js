@@ -196,8 +196,8 @@
     if (!o.vertical) o.h = Math.round(NC.clamp(512 * h / w, 64, 256));
     const t = CS.signTex(text, o);
     const m = opt.lit
-      ? new THREE.MeshStandardMaterial({ map: t, transparent: !opt.bg, roughness: 0.55, metalness: 0.04, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: opt.litI !== undefined ? opt.litI : 0.32, toneMapped: true })
-      : new THREE.MeshBasicMaterial({ map: t, transparent: !opt.bg, toneMapped: false, side: THREE.DoubleSide });
+      ? new THREE.MeshStandardMaterial({ map: t, transparent: !opt.bg, roughness: 0.55, metalness: 0.04, side: opt.bg ? THREE.DoubleSide : THREE.FrontSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: opt.litI !== undefined ? opt.litI : 0.32, toneMapped: true })
+      : new THREE.MeshBasicMaterial({ map: t, transparent: !opt.bg, toneMapped: false, side: opt.bg ? THREE.DoubleSide : THREE.FrontSide });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
     mesh.position.set(x, y, z); if (ry) mesh.rotation.y = ry;
     p.add(mesh); return mesh;
