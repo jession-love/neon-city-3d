@@ -197,7 +197,7 @@
   function pickRpmFemale() {
     // 新接入的都市女性角色占女性路人的绝大多数，确保街上能明显看到
     const ready = SF_FEMALES.filter(function (id) { return !!Chars._glb[id]; });
-    if (ready.length && Math.random() < 0.8) return pick(ready);
+    if (ready.length && Math.random() < 0.92) return pick(ready);
     return pick(RPM_FEMALES.filter(function (id) { return id.indexOf('SF_') !== 0; }));
   }
   function randomSFLook() {
@@ -206,9 +206,9 @@
     return { model: pick(ready), acc: rollAcc() };
   }
   function randomLook() {
-    const rpm = Math.random() < 0.86;
+    const rpm = Math.random() < 0.9;
     // 女性分支直接取模型 ID，避免把字符串再传进 pick() 导致随机截成一个字符
-    const model = rpm ? (Math.random() < 0.56 ? pick(RPM_MALES) : pickRpmFemale()) : pick(CIV);
+    const model = rpm ? (Math.random() < 0.52 ? pick(RPM_MALES) : pickRpmFemale()) : pick(CIV);
     return { model: model, acc: rpm ? rollAcc() : null };
   }
   function randomMaleLook() {
@@ -801,6 +801,11 @@
 
     randomLook: randomLook,
     randomSFLook: randomSFLook,
+    sfReadyCount: function () {
+      let n = 0;
+      for (let i = 0; i < SF_FEMALES.length; i++) if (Chars._glb[SF_FEMALES[i]]) n++;
+      return n;
+    },
     SF_FEMALES: SF_FEMALES,
     randomMaleLook: randomMaleLook,
     randomFemaleLook: randomFemaleLook,

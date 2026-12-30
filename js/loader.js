@@ -175,10 +175,41 @@
         delete L._inflight[p];
       }, function (e) { delete L._inflight[p]; console.warn('sf pkg failed', p, e); });
     })).then(function () {
-      L.sfDone = true;
-      if (L.ready) assemble();
-      if (L.onSF) L.onSF();
+      if (L.buffers.sfGirls) {
+        L.sfDone = true;
+        if (L.ready) assemble();
+        if (L.onSF) L.onSF();
+      } else {
+        L.sfDone = false;
+      }
     });
+  }
+
+  // file:// 双击运行时 fetch .bin 会被浏览器拦截，改用内联脚本补齐新角色包（仅 file:// 加载）
+  // legacy 模式下 NC_RPM.chars 里存的是 base64 或 ArrayBuffer，这里直接写入解压后的切片，
+  // 不经过 assemble()（assemble 会把 legacy 数据整体重建为空对象）。
+  function loadSfLegacy() {
+    return loadScript('assets/sfGirls-data.js').then(function () {
+      const d = window.NC_SF_PKG || {};
+      const gz = window.NC_SF_GZ;
+      if (!gz) return;
+      return ungzip(b64ToBuf(gz)).then(function (raw) {
+        const items = d.items || {};
+        let added = 0;
+        for (const k in items) {
+          const it = items[k];
+          const id = it.path && it.path[it.path.length - 1];
+          if (!id) continue;
+          const root = window[it.var] = window[it.var] || {};
+          const bag = root[it.path[0]] = root[it.path[0]] || {};
+          bag[id] = raw.slice(it.off, it.off + it.len);
+          added++;
+        }
+        if (!added) return;
+        L.sfDone = true;
+        if (L.onSF) L.onSF();
+      });
+    }).catch(function (e) { console.warn('sf legacy pkg failed', e); });
   }
 
   function assemble() {
@@ -204,8 +235,14 @@
     L.legacy = true;
     let done = 0;
     return Promise.all(LEGACY.map(function (src) {
-      return loadScript(src).catch(function () {}).then(function () { done++; if (onProgress) onProgress(done / LEGACY.length); });
-    })).then(function () { assembleLegacy(); L.ready = true; return L; });
+      return loadScript(src).catch(function () {}).then(function () { done++; if (onProgress) onProgress(done / (LEGACY.length + 1)); });
+    })).then(function () {
+      assembleLegacy();
+      L.ready = true; L.restDone = true;
+      // 内联新角色包在核心数据之后注入（避免被 rpm-data.js 覆盖 window.NC_RPM），
+      // 解压完成后通过 onSF / Chars.preload 通知角色系统解析
+      return loadSfLegacy().then(function () { if (onProgress) onProgress(1); return L; });
+    });
   }
   function assembleLegacy() {
     ['NC_RB', 'NC_RPM', 'NC_M3D', 'NC_CC0', 'NC_HDRI_ENV', 'NC_PROPS', 'NC_TREE_TEX'].forEach(function (k) { if (window[k]) byVar[k] = window[k]; });
@@ -288,6 +325,8 @@
   function loadRest(onProgress) {
     if (L.legacy || !L.manifest) { if (L.onRest) L.onRest(); return Promise.resolve(L); }
     if (L._restPromise) return L._restPromise;
+    // 首轮 sfGirls 若因网络抖动失败，第二阶段资源加载时再补一次
+    if (!L.buffers.sfGirls && !L._inflight.sfGirls) startSf(L.manifest);
     L._restPromise = fetchPkgs(1, onProgress).then(function () {
       assemble(); L.restDone = true; if (L.onRest) L.onRest(); return L;
     }).catch(function (e) { console.warn('rest packages failed', e); L.restDone = true; if (L.onRest) L.onRest(); return L; });

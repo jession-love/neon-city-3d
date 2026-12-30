@@ -600,9 +600,23 @@
     api().spawnNpc(id, { x: x, z: z, angle: Math.atan2(p.x - x, p.z - z), model: model, clip: clip || 'idle' });
     return { x: x, z: z };
   }
+  function sfCast(id) {
+    const ready = NC.Chars && NC.Chars.sfReadyCount ? NC.Chars.sfReadyCount() : 0;
+    if (!ready) return null;
+    const want = NC.Chars._glb[id] ? id : (NC.Chars.randomSFLook && NC.Chars.randomSFLook().model);
+    return want || null;
+  }
   function netcafeCast() {
-    npcInCell('man', 'netcafe', 2.6, 0.2, 'RPM_Female_02', 'idle-foldarms');
+    npcInCell('man', 'netcafe', 2.6, 0.2, sfCast('SF_College') || 'RPM_Female_02', 'idle-foldarms');
     npcInCell('k', 'netcafe', -2.8, -1.4, 'RPM_Male_05', 'idle-talkingphone');
+    // 网咖里的新角色顾客，让室内剧情场景也能看见新造型
+    const g1 = sfCast('SF_Nova'), g2 = sfCast('SF_Arianna');
+    if (g1) npcInCell('cafeGuest1', 'netcafe', 3.2, -3.0, g1, 'idle-phone');
+    if (g2) npcInCell('cafeGuest2', 'netcafe', -5.4, -5.0, g2, 'idle-foldarms');
+  }
+  function noodleCast() {
+    const g = sfCast('SF_Urban');
+    if (g) npcInCell('noodleGuest', 'noodle', 5.6, 2.2, g, 'idle');
   }
 
   // ============================================================ 章节数据
@@ -623,7 +637,7 @@
       ], { mark: function () { return doorPos('noodle'); }, arrive: true, r: 6.4, sub: '跟着黄色光柱走，到门口按 E 进入' }),
       sInside('走进「老长沙粉面馆」', 'noodle', {
         mark: function () { return doorPos('noodle'); }, sub: '走到门口按 E 进入',
-        enter: function () { npcInCell('chen', 'noodle', -1.8, -3.2, 'Male_Adult_18', 'idle-foldarms'); },
+        enter: function () { npcInCell('chen', 'noodle', -1.8, -3.2, 'Male_Adult_18', 'idle-foldarms'); noodleCast(); },
       }),
       sNpc('走近陈叔，和他聊聊', 'chen', [
         d('chen', '……你跟你爸年轻时一个样，站在门口我就认出来了。'),
@@ -633,7 +647,7 @@
         d('chen', '别打开，也别多问。……有些事，等你回来叔再跟你说。'),
       ], {
         after: function () { api().heal(100); stat('bond', 1); api().notify('一碗老长沙肉丝粉 · 体力回满', '#7dffb2'); },
-        leave: function () { api().removeNpc('chen'); },
+        leave: function () { api().removeNpc('chen'); api().removeNpc('noodleGuest'); },
       }),
     ],
   });
@@ -646,7 +660,7 @@
       sTimed('限时把货箱送到国金中心南门广场', function () { return spot('guojin'); }, 6.5, 150, {
         live: '限时送达（路远可路边按 F 上车）',
         timeout: '超时了！货箱再晚就要被退回，重新计时！',
-        arrive: function (p) { npcAt('man', p, 'RPM_Female_02', 'idle-phone', 1.8, 1.4); },
+        arrive: function (p) { npcAt('man', p, sfCast('SF_College') || 'RPM_Female_02', 'idle-phone', 1.8, 1.4); },
       }),
       sNpc('和小满说话', 'man', [
         d('man', '陈叔让你来的？我是小满。'),
@@ -919,7 +933,7 @@
         d('k', '底片上是白鹭号游船，顶层甲板。'),
         d('man', '我去楼下买碗宵夜，你们慢慢看。'),
         d('nar', '小满推门出去。门上的风铃响了两声，又安静下来。'),
-      ], { after: function () { api().removeNpc('man'); api().removeNpc('k'); } }),
+      ], { after: function () { api().removeNpc('man'); api().removeNpc('k'); api().removeNpc('cafeGuest1'); api().removeNpc('cafeGuest2'); } }),
       sTalk('', [
         d('phone', '老K：……等等。小满出去快半小时了，电话也打不通。'),
         d('nar', '窗外，一辆黑色面包车正拐出解放西路口，尾灯一闪，没了踪影。'),
@@ -954,7 +968,7 @@
       sTimed('限时冲去长沙摩天轮救小满', function () { return spot('motianlun'); }, 6.5, 100, {
         live: '限时营救', timeout: '超时了！蛇皮要撕票，快！',
         arrive: function (p) {
-          npcAt('man', p, 'RPM_Female_02', 'idle-foldarms', 2.0, 1.4);
+          npcAt('man', p, sfCast('SF_College') || 'RPM_Female_02', 'idle-foldarms', 2.0, 1.4);
           npcAt('she', p, 'RPM_Male_03_B', 'idle', -2.0, 1.2);
         },
       }),
@@ -1159,7 +1173,7 @@
         const b = api().playerPos();
         return [{ x: b.x, z: b.z }, near(b, 40, -24), near(b, 84, -38), near(b, 126, -16)];
       }, {
-        model: 'RPM_Female_02', clip: 'idle-foldarms', speed: 9.2, maxDist: 36,
+        model: sfCast('SF_College') || 'RPM_Female_02', clip: 'idle-foldarms', speed: 9.2, maxDist: 36,
         ambushEvery: 8.5, ambushNotify: '白鹭的人堵上来了！护住小满和U盘！',
         live: '护送小满', label: '小满',
       }),
@@ -1227,7 +1241,7 @@
         d('shen', '它从来不在纸上，在船上，在今晚的货柜里。'),
         d('shen', '把追踪器拆了，你可以带着陈叔的粉面馆好好活着。或者……今晚谁也别想离开洲头。'),
       ], {
-        enter: function () { npcAt('shen', api().playerPos(), 'RPM_Male_06_G', 'idle-foldarms', 4, 2); },
+        enter: function () { npcAt('shen', api().playerPos(), sfCast('SF_Urban') || 'RPM_Male_06_G', 'idle-foldarms', 4, 2); },
         after: function () { api().removeNpc('shen'); },
       }),
       sWaves('击退白鹭号的保镖队', [

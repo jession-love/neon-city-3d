@@ -576,7 +576,9 @@
       if (cands.length) blk = NC.pick(cands);
       else {
         blk = NC.pick(W().blocks);
-        if (Math.hypot(blk.cx - fx, blk.cz - fz) < 30) continue;
+        // 岳麓山/公园等无街区区域不随机挑全城街区（会生成在几公里外立刻被回收），
+        // 限制在玩家周边，找不到就走下方本地空地兜底
+        if (Math.hypot(blk.cx - fx, blk.cz - fz) > 110) continue;
       }
       const per = 4 * (blk.hx + blk.hz + PAD * 2), tt = NC.rand(0, per), dir = Math.random() < 0.5 ? 1 : -1;
       const q = blockPoint(blk, tt, PAD);
@@ -2981,7 +2983,47 @@
     }
   };
 
+  // 持续维护玩家附近的新角色：进入室内 / 跨区 / 章节推进后旧路人会被回收，
+  // 只有开局一次性替换会让中后期街上重新看不到新造型。
+  let sfTickT = 0, sfLastCi = -1;
+  function maintainSF(dt) {
+    if (!NC.Chars || !NC.Chars.sfReadyCount || !NC.Chars.sfReadyCount()) return;
+    if (G.state !== 'play' || insideCell) return;
+    const ci = NC.Story && NC.Story.state ? NC.Story.state.ci : -1;
+    if (ci !== sfLastCi) { sfLastCi = ci; sfTickT = 0; }
+    sfTickT -= dt;
+    if (sfTickT > 0) return;
+    sfTickT = 1.5;
+    const fx = G.focusX(), fz = G.focusZ();
+    let nearSF = 0, allSF = 0;
+    const civs = [];
+    for (const p of G.peds) {
+      if (p.dead || p.remove) continue;
+      const m = (p.ch && (p.ch.model || (p.ch.cfg && p.ch.cfg.model))) || '';
+      if (m.indexOf('SF_') === 0) {
+        allSF++;
+        if (Math.hypot(p.x - fx, p.z - fz) < 95) nearSF++;
+        continue;
+      }
+      if (p.homie || p.isCop || p.gang || p.mil || p.story) continue;
+      if (Math.hypot(p.x - fx, p.z - fz) < 95) civs.push(p);
+    }
+    const room = Math.min(20 - allSF, 12 - nearSF);
+    if (room <= 0) return;
+    // 优先替换离玩家最近的旧路人，确保视野里能看到新角色
+    civs.sort(function (a, b) { return Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz); });
+    const swapN = Math.min(room, civs.length, 6);
+    for (let i = 0; i < swapN; i++) civs[i].remove = true;
+    // 跨区 / 战斗后附近旧路人可能被清空，直接补生成新角色，避免视野里一个都没有
+    const spawnN = Math.min(room, Math.max(swapN, civs.length < 6 ? 5 : swapN));
+    for (let k = 0; k < spawnN; k++) {
+      const look = NC.Chars.randomSFLook && NC.Chars.randomSFLook();
+      if (look) spawnPed(true, look);
+    }
+  }
+
   function updatePeds(dt) {
+    maintainSF(dt);
     let civCount = 0;
     for (let i = G.peds.length - 1; i >= 0; i--) {
       const p = G.peds[i];
@@ -3759,10 +3801,37 @@
     }
     return { x: x, z: z };
   }
+  // 剧情关键女性角色优先使用新接入的 SF_* 造型；新角色包迟到时不阻塞剧情
+  const SF_CAST = { man: 'SF_College', shen: 'SF_Urban' };
+  const SF_UPGRADE = {
+    'RPM_Female_01': 'SF_College', 'RPM_Female_02': 'SF_College',
+    'RPM_Female_03': 'SF_Nova', 'Female_Adult_13': 'SF_Arianna',
+  };
+  function storyCastModel(id, model) {
+    if (!NC.Chars || !NC.Chars.sfReadyCount || !NC.Chars.sfReadyCount()) return model;
+    const want = SF_CAST[id] || SF_UPGRADE[model];
+    if (!want) return model;
+    if (NC.Chars._glb[want]) return want;
+    const alt = NC.Chars.randomSFLook && NC.Chars.randomSFLook();
+    return alt ? alt.model : model;
+  }
+  function refreshStoryCast() {
+    if (!NC.Chars || !NC.Chars.sfReadyCount || !NC.Chars.sfReadyCount()) return;
+    for (const id of Array.from(storyNpcs.keys())) {
+      const r = storyNpcs.get(id);
+      if (!r || !r.p || r.p.remove || !r.p.story) continue;
+      const m = r.p.ch && r.p.ch.model;
+      const want = storyCastModel(id, m);
+      if (want && want !== m) {
+        const p = r.p;
+        storySpawnNpc(id, { x: p.x, z: p.z, angle: p.angle, model: want, clip: p.storyClip, cell: r.cell });
+      }
+    }
+  }
   function storySpawnNpc(id, o) {
     o = o || {};
     storyRemoveNpc(id);
-    const look = NC.Chars && NC.Chars.ready ? { model: o.model || NC.Chars.PLAYER_DEFAULT } : null;
+    const look = NC.Chars && NC.Chars.ready ? { model: storyCastModel(id, o.model || NC.Chars.PLAYER_DEFAULT) } : null;
     const p = new NC.Ped(scene, null, look);
     p.story = true; p.state = 'story'; p.isCop = false; p.gang = false;
     p.storyClip = o.clip || 'idle'; p.hp = 99999; p.maxHp = 99999;
@@ -4146,28 +4215,12 @@
     } catch (e) { console.warn('shader precompile failed', e); }
     $('loading').classList.add('hidden');
     $('menu').classList.remove('hidden');
-    // 第二阶段角色解析完成后，逐步替换一半旧路人，让新造型自然出现在街景里
+    // 新角色包就绪后立即替换周边路人，并由 maintainSF 在后续全程持续维护
     if (NC.Chars) {
-      let sfRuns = 0;
-      const sfCaps = [4, 10, 10];
       const swapToSF = function () {
-        if (sfRuns >= sfCaps.length) return;
-        const cap = sfCaps[sfRuns++];
-        const fx = G.focusX(), fz = G.focusZ();
-        let nearNeed = 0;
-        for (const p of G.peds) {
-          if (p.dead || p.homie || p.isCop || p.gang || p.mil || p.story) continue;
-          const m = p.ch && (p.ch.model || (p.ch.cfg && p.ch.cfg.model)) || '';
-          if (m.indexOf('SF_') === 0) continue;
-          const d = Math.hypot(p.x - fx, p.z - fz);
-          // 玩家附近的路人优先换成新角色，让玩家一进场就能在街角看到
-          if (d < 95 && nearNeed < cap) { p.remove = true; nearNeed++; }
-          else if (sfRuns === sfCaps.length && Math.random() < 0.25) p.remove = true;
-        }
-        for (let k = 0; k < nearNeed; k++) {
-          const look = NC.Chars.randomSFLook ? NC.Chars.randomSFLook() : null;
-          spawnPed(true, look || undefined);
-        }
+        sfTickT = 0;
+        maintainSF(0);
+        refreshStoryCast();
       };
       NC.Chars.onSFReady = swapToSF;
       NC.Chars.onReady = swapToSF;
