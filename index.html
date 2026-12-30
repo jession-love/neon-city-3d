@@ -220,6 +220,48 @@
     border-radius: 10px; padding: 10px 14px; transition: all 0.15s; }
   .dlg-choices button:hover { background: rgba(255, 200, 80, 0.16); border-color: rgba(255, 200, 80, 0.65); transform: translateX(3px); }
 
+  /* ---------------- 电影化演出：黑边 / 字幕 / 标题卡 / 记忆滤镜 / 片尾 ---------------- */
+  #cine { position: fixed; inset: 0; z-index: 23; pointer-events: none; }
+  #cine .cine-bar { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .7s cubic-bezier(.2,.8,.2,1); }
+  #cine .cine-bar.top { top: 0; } #cine .cine-bar.bot { bottom: 0; }
+  #cine.on .cine-bar { height: 9.5vh; }
+  #cineCap { position: fixed; top: 12.2vh; left: 0; right: 0; z-index: 30; text-align: center; pointer-events: none;
+    font-size: 15px; letter-spacing: 5px; color: #f3e9d2; text-shadow: 0 2px 14px rgba(0,0,0,.9), 0 0 30px rgba(0,0,0,.6); animation: capIn 2.8s ease forwards; }
+  @keyframes capIn { 0% { opacity: 0; transform: translateY(6px); } 14% { opacity: 1; transform: none; } 76% { opacity: 1; } 100% { opacity: 0; } }
+  #cineCard { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: #04050b; text-align: center; pointer-events: none; animation: ccFade 3.2s ease forwards; }
+  #cineCard .ck { font-size: 12px; letter-spacing: 8px; color: #ffc24a; font-weight: 800; text-indent: 8px; }
+  #cineCard .ct { font-size: clamp(42px, 7.4vw, 96px); font-weight: 900; font-style: italic; letter-spacing: 7px; color: #fff; margin-top: 14px;
+    text-shadow: 0 0 46px rgba(255,170,60,.5), 0 5px 0 rgba(0,0,0,.6); }
+  #cineCard .cs { margin-top: 16px; font-size: 15px; letter-spacing: 6px; color: rgba(255,255,255,.72); text-indent: 6px; }
+  #cinePrompt { position: fixed; left: 50%; bottom: 13.5vh; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 12px;
+    padding: 9px 20px 9px 10px; border-radius: 14px; background: rgba(8, 10, 20, .82); border: 1px solid rgba(255, 194, 74, .55);
+    box-shadow: 0 8px 30px rgba(0,0,0,.5); pointer-events: none; animation: qteIn .22s ease; }
+  #cinePrompt .k { display: inline-flex; align-items: center; justify-content: center; min-width: 46px; height: 38px; padding: 0 12px; border-radius: 9px;
+    background: linear-gradient(180deg, #ffe08a, #ffb03a); color: #241403; font-weight: 900; font-size: 15px; letter-spacing: 1px;
+    box-shadow: 0 3px 0 rgba(140, 80, 0, .8), 0 0 22px rgba(255, 190, 80, .45); animation: qtePulse .7s ease-in-out infinite alternate; }
+  #cinePrompt .t { font-size: 15px; font-weight: 700; color: #ffe9c4; letter-spacing: 2px; white-space: nowrap; }
+  #cinePrompt .tm { font-family: Consolas, monospace; font-size: 13px; color: #9fe8ff; min-width: 38px; text-align: right; }
+  @keyframes qteIn { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes qtePulse { from { transform: scale(1); } to { transform: scale(1.07); } }
+  #cineFade { position: fixed; inset: 0; z-index: 29; background: #000; opacity: 0; pointer-events: none; transition: opacity .6s ease; }
+  #cineFlash { position: fixed; inset: 0; z-index: 29; background: #fff; opacity: 0; pointer-events: none; transition: opacity .5s ease; }
+  #cineMemory { position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; transition: opacity 1.2s ease;
+    background: radial-gradient(ellipse at center, rgba(150,108,58,.18) 24%, rgba(20,12,4,.82) 100%); }
+  #cineMemory.on { opacity: 1; backdrop-filter: sepia(.6) contrast(1.06) brightness(.9); }
+  #cineMemory::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.10) 0 1px, transparent 1px 3px); opacity: .45; }
+  #credits { position: fixed; inset: 0; z-index: 36; background: #05060c; overflow: hidden; cursor: pointer; }
+  #creditsRoll { position: absolute; left: 0; right: 0; top: 100%; padding: 0 8vw; text-align: center; color: #e8ecff; }
+  #creditsRoll .cr-k { font-size: 12px; letter-spacing: 8px; color: #ffc24a; font-weight: 800; }
+  #creditsRoll .cr-t { font-size: clamp(30px, 5vw, 56px); font-weight: 900; font-style: italic; letter-spacing: 5px; margin: 12px 0 6px; }
+  #creditsRoll .cr-s { font-size: 13px; letter-spacing: 4px; color: rgba(255,255,255,.55); margin-bottom: 30px; }
+  #creditsRoll .cr-h { font-size: 12px; letter-spacing: 5px; color: #9fe8ff; margin: 24px 0 8px; font-weight: 800; }
+  #creditsRoll .cr-l { font-size: 15px; line-height: 2.05; color: rgba(238,242,255,.86); letter-spacing: 1px; }
+  #creditsRoll .cr-l b { color: #ffe1b8; font-weight: 700; }
+  #creditsHint { position: absolute; z-index: 2; bottom: 24px; left: 0; right: 0; text-align: center; font-size: 12px; letter-spacing: 3px; color: rgba(255,255,255,.42); }
+  #credits::after { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 110px; pointer-events: none;
+    background: linear-gradient(180deg, transparent, rgba(5, 6, 12, .96)); }
+
   /* ---------------- WASTED ---------------- */
   #wasted { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center;
     background: radial-gradient(ellipse at center, rgba(20, 0, 4, 0.35), rgba(10, 0, 2, 0.82)); backdrop-filter: grayscale(0.8) blur(1px); }
@@ -319,6 +361,15 @@
   <div class="cc-title" id="ccTitle"></div>
   <div class="cc-sub" id="ccSub"></div>
 </div>
+
+<div id="cine"><div class="cine-bar top"></div><div class="cine-bar bot"></div></div>
+<div id="cineCap" class="hidden"></div>
+<div id="cinePrompt" class="hidden"><span class="k" id="cinePromptK">E</span><span class="t" id="cinePromptT"></span><span class="tm" id="cinePromptTm"></span></div>
+<div id="cineCard" class="hidden"><div class="ck" id="cineCardK"></div><div class="ct" id="cineCardT"></div><div class="cs" id="cineCardS"></div></div>
+<div id="cineFade"></div>
+<div id="cineFlash"></div>
+<div id="cineMemory"></div>
+<div id="credits" class="hidden"><div id="creditsRoll"></div><div id="creditsHint">点击 / 按 E · 返回星城</div></div>
 
 <div id="dlg" class="hidden">
   <div class="dlg-box" id="dlgBox">
@@ -449,6 +500,7 @@
 <script src="js/citylife.js"></script>
 <script src="js/groundao.js"></script>
 <script src="js/fireworks.js"></script>
+<script src="js/cinema.js"></script>
 <script src="js/story.js"></script>
 <script src="js/jobs.js"></script>
 <script src="js/worldevents.js"></script>

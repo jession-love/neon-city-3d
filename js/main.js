@@ -414,6 +414,7 @@
 
   // ============================================================ 重置 / 生成
   function resetGame() {
+    if (NC.Cinema) NC.Cinema.reset();
     exitInterior(true);
     for (const v of G.vehicles) scene.remove(v.mesh);
     for (const p of G.peds) { scene.remove(p.mesh); if (p.ch) p.ch.dispose(); }
@@ -3312,7 +3313,7 @@
   function computeCamPos() { return NC.Camera.computeCamPos(); }
   function snapCamera() { return NC.Camera.snapCamera(); }
   function edgeSteer(v) { return NC.Camera.edgeSteer(v); }
-  function updateCamera(dt) { NC.Camera.updateCamera(dt); }
+  function updateCamera(dt) { if (NC.Cinema && NC.Cinema.applyCam && NC.Cinema.applyCam()) return; NC.Camera.updateCamera(dt); }
 
   // 阴影按画质档位分档：贴图尺寸与正交范围同步缩放，切档时重建 shadow map
   function applyShadowQuality(q) {
@@ -3972,6 +3973,16 @@
     money() { return player.money; },
     setTime(h) { if (NC.Env && NC.Env.setTime) NC.Env.setTime(h); },
     clearWanted() { G.wanted = 0; G.heat = 0; clearPolice(); },
+    // 电影化过场传送：安全退出载具/室内后落到指定坐标，不打断当前镜头
+    teleport(x, z) {
+      if (player.car) { try { exitCar(true); } catch (e) {} }
+      if (insideCell) { try { exitInterior(true); } catch (e) {} }
+      player.x = x; player.z = z; player.y = NC.groundH(x, z);
+      if (player.mesh) player.mesh.position.set(x, player.y, z);
+      snapCamera();
+      return { x: x, z: z };
+    },
+    playerY() { return player.y; },
   };
 
   // ============================================================ 流程控制
@@ -4087,6 +4098,8 @@
     let dt = (now - last) / 1000; last = now;
     if (!(dt > 0)) dt = 0.016;
     if (dt > 0.05) dt = 0.05;
+    // 电影化慢动作：只缩放主循环时间步长
+    if (NC.Cinema && NC.Cinema.timeScale && NC.Cinema.timeScale !== 1) dt *= NC.Cinema.timeScale;
     G.time += dt;
     if (NC.Env) NC.Env.update(dt);
     if (NC.syncWindowRoom) NC.syncWindowRoom(NC.Env ? NC.Env.night : 0.8);
@@ -4201,6 +4214,7 @@
       const l = $('loading'); if (l) { l.classList.remove('hidden'); l.textContent = '初始化失败：' + (e && e.message ? e.message : e); }
       throw e;
     }
+    if (NC.Cinema) NC.Cinema.init(player, cam, camera);
     window.__NC = { G, player, cam, NC, rebuildPlayerMesh, jobs: NC.Jobs, events: NC.Events, economy: NC.Economy, landmarks: NC.Landmarks, openJobBoard, closeJobBoard, openEconBoard, closeEconBoard, openLandmarkBoard, closeLandmarkBoard, story: NC.Story, storyApi: storyApi, firework: function (s) { if (NC.Fireworks) NC.Fireworks.trigger(s || 38, false); }, start: startGame, addWanted, recruitHomie, spawnMil, spawnArmy, explodeAt, dropCash, damagePlayer, spawnPolice, spawnTraffic, spawnPed, spawnFootCop, spawnFleePed, toggleCar, triggerWasted, snapCamera, selectWeapon, cycleWeapon, togglePhone, toggleWheel, openShop, closeShop, cycleRadio, SHOPS, WEAPONS, initShops, updateHeli, startReload, aimPoint, hitMark, doRoll, cycleHomieMode, bribePolice, dropItem, exitCar, togglePhoto, findVault, busted, spawnRoadblock, syncUmbrellas, toggleNav, navTarget, navCache: function () { return navCache; }, life: NC.Life, detail: NC.Detail, facade: NC.Facade, cityLife: NC.CityLife, assets3d: NC.Assets3D, photoState: function () { return photoSt; }, nearestDoor, enterInterior, exitInterior, insideInteract, get interior() { return insideCell; }, renderNow() { if (NC.Env) NC.Env.update(0); updateSignals(); syncSun(); updateCamera(0.016); updateHud(); renderFrame(0.016); }, get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; }, get sun() { return sun; }, get applyShadowQuality() { return applyShadowQuality; } };
     // 着色器预编译：叶卡材质在树块里共享，只需临时打开一个分块即可覆盖全部材质类型，
     // 避免进入湘江/橘子洲等新视野时首次编译阻塞主线程 1~2 秒

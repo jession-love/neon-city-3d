@@ -619,22 +619,239 @@
     if (g) npcInCell('noodleGuest', 'noodle', 5.6, 2.2, g, 'idle');
   }
 
-  // ============================================================ 章节数据
+  // ============================================================ 电影化步骤工厂
+  // 电影化过场：黑边 + 可选标题卡 / 字幕 / 镜头 / 慢动作 / 记忆滤镜 / 对话
+  function sCine(lines, o) {
+    o = o || {};
+    let cur = null, opened = false, t0 = 0, afterRan = false;
+    return {
+      k: 'cine', t: o.t || '', sub: o.sub,
+      enter: function () {
+        opened = false; afterRan = false; t0 = 0; S.dlgDone = false; S.mk = null;
+        if (NC.Cinema) {
+          if (o.bars !== false) NC.Cinema.bars(true);
+          if (o.blackout) NC.Cinema.fade(true, o.blackout);
+          if (o.fadeIn) { NC.Cinema.fade(true, 20); setTimeout(function () { if (NC.Cinema) NC.Cinema.fade(false, o.fadeMs || 900); }, 120); }
+          if (o.card) NC.Cinema.card(o.card[0], o.card[1], o.card[2], o.cardMs || 3200);
+          if (o.caption) NC.Cinema.caption(o.caption, o.capMs || 3200);
+          if (o.shot) NC.Cinema.shot(o.shot, o.shotMs || 0);
+          if (o.slow) NC.Cinema.slow(o.slow[0], o.slow[1]);
+          if (o.memory !== undefined) NC.Cinema.memory(o.memory);
+          if (o.flash) setTimeout(function () { if (NC.Cinema) NC.Cinema.flash(o.flashColor || '#fff', 600); }, o.flash);
+          if (o.news) NC.Cinema.news(o.news);
+        }
+        if (o.time !== undefined && api().setTime) api().setTime(o.time);
+        if (o.teleport) { const p = o.teleport(); if (p && api().teleport) api().teleport(p.x, p.z); }
+        if (o.face) api().faceTo(o.face[0], o.face[1]);
+        if (o.fireworks && api().fireworks) api().fireworks();
+        if (o.enter) o.enter();
+      },
+      tick: function (dt) {
+        t0 += (dt || 0.016);
+        if (!opened) {
+          if (t0 < (o.delay || 0)) return false;
+          opened = true;
+          cur = typeof lines === 'function' ? lines() : lines;
+          if (cur && cur.length) openDialog(cur, function () { S.dlgDone = true; if (o.after && !afterRan) { afterRan = true; o.after(); } });
+          else { S.dlgDone = true; if (o.after && !afterRan) { afterRan = true; o.after(); } }
+        }
+        if (cur && cur.length && !S.dlgDone) return false;
+        if (o.hold && t0 < (o.delay || 0) + o.hold) return false;
+        return true;
+      },
+      leave: function () {
+        if (NC.Cinema) {
+          if (o.bars !== false) NC.Cinema.bars(false);
+          if (o.shot) NC.Cinema.shot(null);
+          if (o.memory !== undefined) NC.Cinema.memory(false);
+        }
+        if (o.leave) o.leave();
+      },
+    };
+  }
+  // 电影式 QTE：按提示按键 / 点击，命中闪白 + 慢动作；超时自动推进，不卡关
+  function sQTE(text, prompts, o) {
+    o = o || {};
+    let i = 0, t0 = 0, done = false, keyFn = null, clickFn = null;
+    function show() {
+      const pr = prompts[i]; if (!pr) return;
+      if (NC.Cinema) {
+        if (pr.caption) NC.Cinema.caption(pr.caption, pr.capMs || 2800);
+        if (pr.shot) NC.Cinema.shot(pr.shot);
+        if (pr.flash) NC.Cinema.flash(pr.flash, 360);
+      }
+    }
+    function finish() { if (done) return; done = true; if (o.after) o.after(); }
+    function next() { i++; t0 = 0; if (i >= prompts.length) { finish(); return; } show(); }
+    function hit(code) {
+      if (done) return;
+      const pr = prompts[i]; if (!pr) return;
+      if ((pr.key || 'KeyE') !== code) return;
+      if (NC.Cinema) { NC.Cinema.flash(pr.hitFlash || '#ffe9b0', 420); if (pr.hitSlow) NC.Cinema.slow(pr.hitSlow, 0.85); }
+      if (pr.onHit) pr.onHit();
+      next();
+    }
+    return {
+      k: 'qte', t: text, sub: o.sub,
+      enter: function () {
+        i = 0; t0 = 0; done = false; S.mk = null;
+        if (NC.Cinema) {
+          if (o.bars !== false) NC.Cinema.bars(true);
+          if (o.shot) NC.Cinema.shot(o.shot);
+          if (o.slow) NC.Cinema.slow(o.slow[0], o.slow[1]);
+          if (o.memory !== undefined) NC.Cinema.memory(o.memory);
+          if (o.caption) NC.Cinema.caption(o.caption, 3200);
+        }
+        if (o.time !== undefined && api().setTime) api().setTime(o.time);
+        if (o.teleport) { const p = o.teleport(); if (p && api().teleport) api().teleport(p.x, p.z); }
+        if (o.face) api().faceTo(o.face[0], o.face[1]);
+        if (o.fireworks && api().fireworks) api().fireworks();
+        keyFn = function (e) { hit(e.code); };
+        clickFn = function (e) { if (e.button === 0) hit('Mouse0'); };
+        window.addEventListener('keydown', keyFn, true);
+        window.addEventListener('mousedown', clickFn, true);
+        if (o.enter) o.enter();
+        show();
+      },
+      tick: function (dt) {
+        if (done) return true;
+        t0 += (dt || 0.016);
+        const pr = prompts[i]; if (!pr) return true;
+        const win = pr.win || 2.2;
+        const left = Math.max(0, win - t0);
+        const kl = pr.keyLabel || 'E';
+        if (NC.Cinema && NC.Cinema.prompt) {
+          const parts = kl.split(' · ');
+          NC.Cinema.prompt(parts[0], parts[1] || o.sub || '', left);
+        } else setSub((o.sub || '按提示操作') + ' · ' + kl + ' · ' + left.toFixed(1) + 's');
+        if (t0 >= win) { if (pr.onMiss) pr.onMiss(); next(); }
+        return done;
+      },
+      leave: function () {
+        if (keyFn) window.removeEventListener('keydown', keyFn, true);
+        if (clickFn) window.removeEventListener('mousedown', clickFn, true);
+        if (NC.Cinema) {
+          if (NC.Cinema.hidePrompt) NC.Cinema.hidePrompt();
+          if (o.bars !== false) NC.Cinema.bars(false);
+          if (o.shot) NC.Cinema.shot(null);
+          if (o.memory !== undefined) NC.Cinema.memory(false);
+        }
+        if (o.leave) o.leave();
+      },
+    };
+  }
+  // 可玩闪回：记忆滤镜 + 黑边下走到各处光点，触发回忆对话
+  function sMemory(text, points, o) {
+    o = o || {};
+    let i = 0, pts = null, done = false;
+    return {
+      k: 'memory', t: text, sub: o.sub,
+      enter: function () {
+        i = 0; done = false; S.dlgDone = false;
+        pts = typeof points === 'function' ? points() : points;
+        if (NC.Cinema) { NC.Cinema.memory(true); NC.Cinema.bars(true); if (o.caption) NC.Cinema.caption(o.caption, 4200); }
+        if (o.time !== undefined && api().setTime) api().setTime(o.time);
+        if (o.teleport) { const p = o.teleport(); if (p && api().teleport) api().teleport(p.x, p.z); }
+        if (pts && pts.length) { S.mk = pts[0]; api().marker(S.mk.x, S.mk.z, 0x9fe8ff); }
+        if (o.enter) o.enter();
+      },
+      tick: function () {
+        if (done) return true;
+        if (S.dlg) return false;
+        if (S.dlgDone) {
+          S.dlgDone = false; i++;
+          if (i >= pts.length) { done = true; return true; }
+          S.mk = pts[i]; api().marker(S.mk.x, S.mk.z, 0x9fe8ff);
+          if (o.onPoint) o.onPoint(i);
+          return false;
+        }
+        if (!pts || !pts.length) return true;
+        const P = api().playerPos();
+        if (Math.hypot(P.x - S.mk.x, P.z - S.mk.z) < (o.r || 4.5)) {
+          S.dlgDone = false;
+          const lines = pts[i].lines || [];
+          if (o.onPoint) o.onPoint(i);
+          openDialog(typeof lines === 'function' ? lines() : lines, function () { S.dlgDone = true; });
+        }
+        return false;
+      },
+      leave: function () {
+        api().hideMarker();
+        if (NC.Cinema) { NC.Cinema.memory(false); NC.Cinema.bars(false); }
+        if (o.leave) o.leave();
+      },
+    };
+  }
+  // 片尾字幕：滚动演职员表 / 你的选择回顾，点击或按 E 跳过
+  function sCredits(html, dur, o) {
+    o = o || {};
+    let done = false, keyFn = null;
+    return {
+      k: 'credits', t: o.t || '', sub: o.sub,
+      enter: function () {
+        done = false;
+        const content = typeof html === 'function' ? html() : html;
+        if (NC.Cinema && NC.Cinema.credits) NC.Cinema.credits(content, dur, function () { done = true; });
+        else done = true;
+        keyFn = function (e) {
+          if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+            if (NC.Cinema && NC.Cinema.endCredits) NC.Cinema.endCredits(); else done = true;
+          }
+        };
+        window.addEventListener('keydown', keyFn, true);
+        if (o.enter) o.enter();
+      },
+      tick: function () { return done; },
+      leave: function () {
+        if (keyFn) window.removeEventListener('keydown', keyFn, true);
+        if (NC.Cinema && NC.Cinema.hideCredits) NC.Cinema.hideCredits();
+        if (o.leave) o.leave();
+      },
+    };
+  }
+  function spawnSpot() { return api().freeSpot(-250, 144, 3, 8); }
+
+  // ============================================================ 章节数据（《湘江旧渡 · 夜渡人》电影化重制）
   const CH = [];
+
+  // ═══════════════ 序幕 · 白鹭号之夜（冷开场 · 闪前） ═══════════════
+  CH.push({
+    kicker: 'PROLOGUE · 72 HOURS EARLIER', tag: '序幕', title: '序幕 · 白鹭号之夜', sub: '烟花、枪口，与七十二小时前的倒计时',
+    onEnter: function () { S.stats = { money: 250, bond: 0, conscience: 0 }; },
+    steps: [
+      sCine([
+        d('nar', '烟花在湘江上空炸开。你站在白鹭号的顶层甲板，手里攥着一张被血浸透的旧船票。'),
+        d('nar', '对面那个男人还在笑。二十年前，他也是这样笑的。'),
+        d('shen', '你开枪，这座城明天就没有白鹭了。'),
+        d('nar', '枪口对准他的眉心。身后，整条湘江都在看着你。'),
+      ], {
+        bars: true, fadeIn: true, shot: 'orbit', time: 22.0, fireworks: true,
+        teleport: function () { return spot('juzi'); },
+        caption: '长沙 · 橘子洲头 · 深夜', capMs: 3600, sub: '按 E / 回车 继续',
+      }),
+      sQTE('扣下扳机', [
+        { key: 'Mouse0', keyLabel: '鼠标左键 · 扣下扳机', caption: '扣下扳机', win: 2.6, hitFlash: '#ffffff', hitSlow: 0.22 },
+      ], { bars: true, shot: 'front', caption: '扳机很轻。二十年，只差这一下。' }),
+      sCine([], {
+        bars: true, blackout: 260, card: ['', '72 小时前', '长沙 · 湘江'], cardMs: 3200, hold: 3.1,
+        teleport: function () { return spawnSpot(); }, time: 9.0, shot: 'sky',
+      }),
+    ],
+  });
 
   // ═══════════════ 第一幕 · 旧船票 ═══════════════
 
-  // ───────── 序章 · 回到长沙 ─────────
+  // ───────── 第一章 · 回到长沙（粉面馆 + 第一单 + 小满登场） ─────────
   CH.push({
-    kicker: 'ACT I · CHAPTER 0', tag: '序章', title: '序章 · 回到长沙', sub: '一张旧船票，一碗热粉',
-    onEnter: function () { S.stats = { money: 250, bond: 0, conscience: 0 }; },
+    kicker: 'ACT I · CHAPTER 1', tag: '第一章', title: '第一章 · 回到长沙', sub: '一张旧船票，一碗热粉',
     steps: [
-      sTalk('去黄兴路的「老长沙粉面馆」找陈叔', [
+      sCine([
         d('nar', '长沙，冬。湘江上的雾还没散。'),
         d('nar', '你带着一只旧背包、250 块钱，和一张泛黄的船票，回到了这座城。'),
         d('nar', '船票背面用圆珠笔写着一个地址：黄兴路，老长沙粉面馆。'),
         d('nar', '二十年前，你父亲就是从这条江上消失的。警方给的结论只有四个字：失足落水。'),
-      ], { mark: function () { return doorPos('noodle'); }, arrive: true, r: 6.4, sub: '跟着黄色光柱走，到门口按 E 进入' }),
+      ], { bars: true, fadeIn: true, shot: 'front', time: 9.0, caption: '三天前 · 长沙 · 黄兴路' }),
+      sTalk('去黄兴路的「老长沙粉面馆」找陈叔', [], { mark: function () { return doorPos('noodle'); }, arrive: true, r: 6.4, sub: '跟着黄色光柱走，到门口按 E 进入' }),
       sInside('走进「老长沙粉面馆」', 'noodle', {
         mark: function () { return doorPos('noodle'); }, sub: '走到门口按 E 进入',
         enter: function () { npcInCell('chen', 'noodle', -1.8, -3.2, 'Male_Adult_18', 'idle-foldarms'); noodleCast(); },
@@ -649,13 +866,6 @@
         after: function () { api().heal(100); stat('bond', 1); api().notify('一碗老长沙肉丝粉 · 体力回满', '#7dffb2'); },
         leave: function () { api().removeNpc('chen'); api().removeNpc('noodleGuest'); },
       }),
-    ],
-  });
-
-  // ───────── 第一章 · 第一单（限时送达 + 教学战） ─────────
-  CH.push({
-    kicker: 'ACT I · CHAPTER 1', tag: '第一章', title: '第一章 · 第一单', sub: '限时送达 · 国金中心的小满',
-    steps: [
       sOutside('带着货箱离开粉面馆', { sub: '走到门口按 E 离开' }),
       sTimed('限时把货箱送到国金中心南门广场', function () { return spot('guojin'); }, 6.5, 150, {
         live: '限时送达（路远可路边按 F 上车）',
@@ -671,10 +881,10 @@
         d('man', '说曹操曹操到！你先顶一下，我把东西收好！'),
       ], { after: function () { api().removeNpc('man'); } }),
       sFight('击退九码头的打手', { n: 2, sub: '鼠标左键开火 · 右键举枪 · 打不过就边退边打', notify: '九码头打手扑了上来！' }),
-      sTalk('', [
+      sCine([
         d('man', '身手不错嘛。陈叔说你会来，我还不信。'),
         d('man', '这地方不能待了。去我网咖坐坐吧——星城网咖，有些事得在没人的地方说。'),
-      ], { after: function () { api().giveMoney(300); stat('money', 300); stat('bond', 1); api().notify('小满给了你 $300', '#7dffb2'); } }),
+      ], { bars: true, shot: 'side', caption: '国金中心 · 南门广场', after: function () { api().giveMoney(300); stat('money', 300); stat('bond', 1); api().notify('小满给了你 $300', '#7dffb2'); } }),
       sGoto('去「星城网咖」找小满', function () { return doorPos('netcafe'); }, 5.5, { sub: '走到门口按 E 进入' }),
       sInside('走进星城网咖', 'netcafe', {
         mark: function () { return doorPos('netcafe'); }, enter: function () { netcafeCast(); },
@@ -733,29 +943,36 @@
       ], { after: function () { api().giveMoney(150); stat('money', 150); api().notify('+$150 · 新目标：去杜甫江阁', '#7dffb2'); } }),
       sGoto('去杜甫江阁找第三张旧船票', function () { return spot('dufu'); }, 6.5, {
         sub: '江边的老渡口，风很大',
+        enter: function () { api().setTime(19.5); if (NC.Cinema) NC.Cinema.caption('杜甫江阁 · 江边渡口', 3000); },
         arrive: function (p) { api().spawnGang(p.x, p.z, 3, {}); api().notify('渡口边冲出三个打手！', '#ff8b6b'); },
       }),
       sFight('击倒杜甫江阁的打手', { already: true }),
-      sTalk('', [
+      sCine([
         d('nar', '渡口的缆绳上系着第三张船票，被江风吹得猎猎作响。'),
         d('nar', '三张票拼在一起，背面露出一行字：“太平街，旧码头，第三根缆桩。”'),
         d('phone', '小满：拼出来了？太平街旧码头……陈叔把账本藏在九爷的老巢底下，他是不是疯了？'),
         d('phone', '小满：你在渡口等我，我把陈叔留的东西给你送过来。'),
-      ], { after: function () { api().giveMoney(300); stat('money', 300); api().notify('旧船票 3/3 · +$300', '#7dffb2'); } }),
+      ], {
+        bars: true, shot: 'wide', time: 19.6, caption: '三票合一 · 太平街旧码头',
+        after: function () { api().giveMoney(300); stat('money', 300); api().notify('旧船票 3/3 · +$300', '#7dffb2'); },
+      }),
     ],
   });
 
-  // ───────── 第三章 · 太平街的旧码头（潜入机制） ─────────
+  // ───────── 第三章 · 太平街的旧码头（潜入机制 + 雷子 Boss） ─────────
   CH.push({
     kicker: 'ACT I · CHAPTER 3', tag: '第三章', title: '第三章 · 太平街的旧码头', sub: '潜入九码头会所 · 不惊动守卫',
     steps: [
-      sTalk('', [
+      sCine([
         d('man', '三张拼起来是暗号——“太平街，旧码头，第三根缆桩”。'),
         d('nar', '小满骑着电动车赶来，把油布包和一把备用钥匙塞到你手里。'),
         d('man', '陈叔说：“别逞强，活着回来吃粉。”'),
         d('nar', '油布包里是一把保养得很好的老式霰弹枪，和 24 发霰弹。'),
         d('man', '九爷会所后院有四个岗哨。老K把后门位置发我手机了——能不开枪就别开枪，惊动了他们就不好收场。'),
-      ], { after: function () { api().giveWeapon('shotgun', 6, 24); api().notify('获得：老式霰弹枪 + 24 发霰弹（按 4 切换）', '#ffd166'); } }),
+      ], {
+        bars: true, shot: 'side', time: 21.5, caption: '太平街 · 深夜',
+        after: function () { api().giveWeapon('shotgun', 6, 24); api().notify('获得：老式霰弹枪 + 24 发霰弹（按 4 切换）', '#ffd166'); },
+      }),
       sGoto('摸到太平街旧码头会所外围', function () { return spot('taiping'); }, 7, {
         sub: '别贸然开火 · 看清守卫位置再绕过去',
       }),
@@ -787,7 +1004,7 @@
         { n: 3, boss: true, notify: '雷子带着打手冲了上来！' },
         { n: 3, notify: '会所里又冲出几个人！' },
       ], { sub: '霰弹枪近距离威力最大（按 4 切换）' }),
-      sTalk('', [
+      sCine([
         d('nar', '雷子倒在青石板上，喘着粗气。'),
         d('lei', '……缆桩……第三根缆桩下面的铁盒……九爷他……跑不远……'),
         d('nar', '你顺着他指的方向，在江边第三根缆桩下摸到一个生锈的铁盒。'),
@@ -795,6 +1012,7 @@
         d('nar', '照片上是年轻的陈叔和你父亲，背面是陈叔的字迹：“阿海，对不住。”'),
         d('chen', '（电话）拿到了？……来杜甫江阁，我在江边等你。有些话，我该当面跟你说了。'),
       ], {
+        bars: true, shot: 'orbit', time: 21.8, caption: '太平街 · 第三根缆桩',
         after: function () {
           api().giveMoney(1500); stat('money', 1500);
           if (!S.flags.stealthFailed) { stat('conscience', 1); stat('bond', 1); api().notify('无声潜入成功 · +$1500', '#7dffb2'); }
@@ -804,12 +1022,13 @@
     ],
   });
 
-  // ───────── 第四章 · 湘江夜渡（护送机制 + 甩警） ─────────
+  // ───────── 第四章 · 湘江夜渡 · 慈善晚宴（第一幕转折 · 沈白鹭登场） ─────────
   CH.push({
-    kicker: 'ACT I · CHAPTER 4', tag: '第四章', title: '第四章 · 湘江夜渡', sub: '护送陈叔穿过追杀',
+    kicker: 'ACT I · CHAPTER 4', tag: '第四章', title: '第四章 · 湘江夜渡', sub: '护送陈叔 · 混进白鹭慈善晚宴',
     steps: [
       sGoto('去杜甫江阁找陈叔', function () { return spot('dufu'); }, 6.5, {
-        sub: '江边的老渡口', arrive: function (p) { npcAt('chen', p, 'Male_Adult_18', 'idle-foldarms', 2.0, 1.2); },
+        sub: '江边的老渡口', enter: function () { api().setTime(19.8); if (NC.Cinema) NC.Cinema.caption('杜甫江阁 · 老渡口', 3000); },
+        arrive: function (p) { npcAt('chen', p, 'Male_Adult_18', 'idle-foldarms', 2.0, 1.2); },
       }),
       sNpc('听陈叔讲二十年前的事', 'chen', [
         d('chen', '二十年前，我和你爸在江上摆渡。'),
@@ -822,7 +1041,6 @@
         d('nar', '话音未落，街对面两辆黑色面包车急刹，十来个人抄着家伙冲了过来。'),
         d('chen', '……他们追来了！先别问，走！'),
       ], { after: function () { api().removeNpc('chen'); } }),
-      // 护送陈叔从杜甫江阁 → 坡子街 → 火宫殿 → 五一广场安全屋
       sEscort('护送陈叔穿过老街，甩开追兵', 'chen', function () {
         const b = spot('dufu');
         return [b, near(b, 42, -18), near(b, 86, -30), near(b, 128, -8)];
@@ -832,31 +1050,71 @@
         live: '护送陈叔', label: '陈叔',
       }),
       sWanted('有人报警了！甩掉警察', { n: 2, sub: '远离警车与警察，热度降下来通缉就会消除', notify: '有人报警了！甩掉警察，别让账本落到别人手里' }),
-      sTalk('', [
+      sCine([
         d('chen', '……好，脱身了。'),
         d('phone', '小满：陈叔都跟我说了。账本最后一页有夹层，老K说那是加密的，快带回网咖！'),
-        d('phone', '小满：还有，九爷托人带话，约你今晚十点橘子洲头见面。'),
-      ], { after: function () { stat('bond', 1); api().notify('新目标：回星城网咖找老K', '#ffe08a'); } }),
-      sGoto('回星城网咖找小满和老K', function () { return doorPos('netcafe'); }, 5.5, { sub: '走到门口按 E 进入' }),
-      sInside('走进星城网咖', 'netcafe', {
-        mark: function () { return doorPos('netcafe'); }, enter: function () { netcafeCast(); },
+        d('phone', '小满：还有——白鹭集团今晚在湘江风光带办慈善晚宴。老K弄到了两张服务生工牌。'),
+        d('phone', '小满：想不想亲眼看看，沈白鹭到底长什么样？'),
+        d('you', '……去。'),
+      ], {
+        bars: true, shot: 'front', time: 20.0, caption: '湘江风光带 · 白鹭公馆 · 夜',
+        news: '白鹭集团慈善晚宴今晚举行，董事长沈白鹭出席',
+        after: function () { stat('bond', 1); api().notify('新目标：混进白鹭慈善晚宴', '#ffe08a'); },
       }),
-      sNpc('把账本交给老K', 'k', [
-        d('k', '别说话，放桌上。……嗯，牛皮封面，九十年代的记账法。'),
-        d('k', '夹层里糊了半张残页：文物、买家、船期，最后一笔停在 1998 年 11 月 7 日。'),
-        d('man', '老K，能解开吗？'),
-        d('k', '给我一晚上。你们先去赴九爷的约，别让他等急了。'),
-        d('chen', '（电话）去吧。但记住，九爷的话，听一半就好。'),
-      ], { after: function () { api().removeNpc('man'); api().removeNpc('k'); api().notify('新目标：开车去橘子洲头', '#ffe08a'); } }),
+      sStealth('换上服务生制服，混进慈善晚宴靠近主桌', function () { return spot('xiangjiang'); }, 6, {
+        detect: 10, setTime: 20.2, reinforce: 2,
+        live: '混在宾客与侍者之间（避开保镖视线）',
+        alarm: '保镖注意到你了！先甩开他们！',
+        guards: function () {
+          const b = spot('xiangjiang');
+          return [[-8, -30], [-42, -2], [-36, -44], [-2, -40]].map(function (o) {
+            return { x: b.x + o[0], z: b.z + o[1] };
+          });
+        },
+        enter: function () { api().notify('端着托盘混进宴会厅，别和保镖对视', '#9fe8ff'); },
+      }),
+      sCine([
+        d('nar', '宴会厅的水晶灯下，沈白鹭正在给宾客倒茶。他抬起头，像早就知道你会来。'),
+        d('shen', '你跟你父亲长得真像。尤其是眼睛，都不肯低头。'),
+        d('you', '你知道我是谁。'),
+        d('shen', '长沙就这么大。谁来了，谁走了，我都记得。'),
+        d('shen', '你爸当年也坐过这张桌子。那时候，他喝的是我亲手泡的茶。'),
+        d('nar', '他把一杯茶推到你面前。茶面上映着窗外的烟花。'),
+        d('shen', '年轻人，查案是要讲证据的。你有吗？'),
+        d('nar', '你攥紧了拳头。身后的保镖已经围了上来。'),
+      ], {
+        bars: true, shot: 'side', time: 20.3, caption: '白鹭公馆 · 宴会厅',
+        enter: function () { npcAt('shen', api().playerPos(), sfCast('SF_Urban') || 'RPM_Male_06_G', 'idle-foldarms', 3.2, 1.6); },
+        after: function () { api().removeNpc('shen'); },
+      }),
+      sQTE('把火气压回去', [
+        { key: 'KeyE', keyLabel: 'E · 松开拳头', caption: '攥紧的拳头，慢慢松开', win: 2.8, hitFlash: '#ffe9b0' },
+      ], { bars: true, shot: 'front', caption: '现在还不是时候。' }),
+      sCine([
+        d('nar', '保镖“客气”地把你架出了宴会厅。身后，全场掌声雷动——沈白鹭正在台上宣布给博物馆捐一栋新楼。'),
+        d('man', '（电话）怎么样？见到人了？'),
+        d('you', '见到了。他比我想的……更难动。'),
+        d('man', '那就别从正面撞。他再体面，账总是要人记的。'),
+        d('nar', '你回头看了一眼灯火通明的宴会厅，把船票重新折成四折。'),
+        d('you', '把白鹭拉下马。不是为了钱。'),
+      ], {
+        bars: true, shot: 'back', time: 20.5, caption: '湘江风光带 · 夜',
+        news: '沈白鹭宣布向省博物馆捐赠新馆',
+        after: function () { api().notify('第一幕转折 · 新目标：赴九爷的约', '#ffe08a'); },
+      }),
     ],
   });
 
-  // ───────── 第五章 · 橘子洲头（第一幕高潮） ─────────
+  // ═══════════════ 第二幕 · 白鹭 ═══════════════
+
+  // ───────── 第五章 · 橘子洲头（雨夜雕像下 · 雷子反水） ─────────
   CH.push({
-    kicker: 'ACT I · CHAPTER 5', tag: '第五章', title: '第五章 · 橘子洲头', sub: '第一幕高潮 · 雷子的真话',
+    kicker: 'ACT II · CHAPTER 5', tag: '第五章', title: '第五章 · 橘子洲头', sub: '第一幕高潮 · 雷子的真话',
     steps: [
       sGoto('开车去橘子洲头（青年毛泽东雕像下）', function () { return spot('juzi'); }, 9, {
         sub: '找到橘子洲大桥，一路开到洲头',
+        enter: function () { api().setTime(22.0); if (NC.Cinema) { NC.Cinema.caption('橘子洲头 · 雨夜', 3400); NC.Cinema.bars(true); } },
+        leave: function () { if (NC.Cinema) NC.Cinema.bars(false); },
         arrive: function (p) { npcAt('jiu', p, 'RPM_Male_06', 'idle-foldarms', 2.4, 1.2); },
       }),
       sNpc('听九爷把话说完', 'jiu', [
@@ -873,7 +1131,7 @@
         { n: 4, boss: true, notify: '雷子一伙扑了上来！' },
         { n: 3, notify: '雕像后面又冲出三个人！' },
       ], { sub: '绕着雕像和台阶打，逐个击破' }),
-      sTalk('', [
+      sCine([
         d('nar', '雷子倒在雕像的台阶下。九爷站在一旁，很久没有说话。'),
         d('jiu', '……原来是他。当年最后碰过你爸的人，是雷子。'),
         d('jiu', '但雷子只是枪。握枪的人，从来都不是我。'),
@@ -883,6 +1141,8 @@
         d('phone', '小满：老K把账本解开了！里面有三处地点，还有一张底片！快回网咖！'),
         d('chen', '（电话）回来吧。粉还热着。'),
       ], {
+        bars: true, shot: 'orbit', time: 22.2, caption: '橘子洲头 · 雕像下',
+        news: '橘子洲头发生枪战，警方称系帮派斗殴',
         after: function () {
           api().removeNpc('jiu'); api().giveMoney(3000); stat('money', 3000); stat('bond', 1);
           api().notify('第一幕完结 · +$3000 · 新目标：回星城网咖', '#7dffb2');
@@ -890,8 +1150,6 @@
       }),
     ],
   });
-
-  // ═══════════════ 第二幕 · 白鹭 ═══════════════
 
   // ───────── 第六章 · 网咖暗账（多点取证 + 坚守解码） ─────────
   CH.push({
@@ -908,7 +1166,11 @@
         d('man', '老K查到，当年交接货在岳麓山一带：爱晚亭、岳麓书院、湖南大学老楼，各留了一处记号。'),
         d('k', '三处凑齐，才能定位铁盒。沈白鹭的人也在找，先到先得。'),
       ], { after: function () { api().notify('新目标：去岳麓山三处取证', '#ffe08a'); } }),
-      sGoto('过江去岳麓山爱晚亭', function () { return spot('aiwan'); }, 7, { sub: '路远，按 F 上车 · 沿橘子洲大桥过江' }),
+      sGoto('过江去岳麓山爱晚亭', function () { return spot('aiwan'); }, 7, {
+        sub: '路远，按 F 上车 · 沿橘子洲大桥过江',
+        enter: function () { api().setTime(16.5); if (NC.Cinema) { NC.Cinema.caption('岳麓山 · 爱晚亭', 3200); NC.Cinema.bars(true); } },
+        leave: function () { if (NC.Cinema) NC.Cinema.bars(false); },
+      }),
       sMulti('按暗号在岳麓山三处取回线索', function () { return [spot('aiwan'), spot('yuelushuyuan'), spot('hunanuni')]; }, {
         r: 5, live: '取证进度',
         onEach: function (i, p) { api().notify('找到线索 ' + (i + 1) + '/3', '#7dffb2'); if (i === 1) api().spawnGang(p.x, p.z, 2, {}); },
@@ -917,10 +1179,13 @@
         { n: 3, notify: '蛇皮带人从林子里冲了出来！' },
         { n: 3, notify: '石阶下面又围上来几个人！' },
       ], { sub: '石阶和亭柱可以做掩体' }),
-      sTalk('', [
+      sCine([
         d('nar', '蛇皮捂着肩膀退进林子。你顺着三处暗号，在爱晚亭后的老树下挖出铁盒：一卷磁带、半张底片。'),
         d('nar', '纸条上只有一行字：“阿海，留着它。”'),
-      ], { after: function () { api().giveMoney(400); stat('money', 400); api().notify('获得：磁带 + 半张底片 · +$400', '#7dffb2'); } }),
+      ], {
+        bars: true, shot: 'orbit', time: 17.0, caption: '岳麓山 · 爱晚亭后',
+        after: function () { api().giveMoney(400); stat('money', 400); api().notify('获得：磁带 + 半张底片 · +$400', '#7dffb2'); },
+      }),
       sGoto('带磁带回星城网咖', function () { return doorPos('netcafe'); }, 5.5, { sub: '路远按 F 上车 · 走到门口按 E 进入' }),
       sInside('走进星城网咖', 'netcafe', {
         mark: function () { return doorPos('netcafe'); }, enter: function () { netcafeCast(); },
@@ -928,27 +1193,33 @@
       sHold('守在机房解码磁带与底片', function () { return near(doorPos('netcafe'), -2.5, -1.4); }, 5, 24, {
         live: '磁带解码进度', waves: [7, 16], waveNotify: '有人闯进网咖想抢磁带！守住终端！',
       }),
-      sTalk('', [
+      sCine([
         d('k', '解出来了。磁带里是沈白鹭的声音：“白鹭号底舱，下周三凌晨，老地方。”'),
         d('k', '底片上是白鹭号游船，顶层甲板。'),
         d('man', '我去楼下买碗宵夜，你们慢慢看。'),
         d('nar', '小满推门出去。门上的风铃响了两声，又安静下来。'),
-      ], { after: function () { api().removeNpc('man'); api().removeNpc('k'); api().removeNpc('cafeGuest1'); api().removeNpc('cafeGuest2'); } }),
-      sTalk('', [
+        d('nar', '窗外的霓虹映在玻璃上。你忽然觉得，今晚安静得有些过分。'),
+      ], {
+        bars: true, shot: 'side', time: 22.0, caption: '星城网咖 · 深夜',
+        after: function () { api().removeNpc('man'); api().removeNpc('k'); api().removeNpc('cafeGuest1'); api().removeNpc('cafeGuest2'); },
+      }),
+      sCine([
         d('phone', '老K：……等等。小满出去快半小时了，电话也打不通。'),
         d('nar', '窗外，一辆黑色面包车正拐出解放西路口，尾灯一闪，没了踪影。'),
-      ], {}),
+        d('you', '……小满。'),
+      ], { bars: true, shot: 'front', time: 23.0, caption: '解放西 · 深夜', news: '解放西路口一名女子失联，目击者称其上了一辆黑色面包车' }),
     ],
   });
 
-  // ───────── 第七章 · 摩天轮下的绑票（限时 + 选择） ─────────
+  // ───────── 第七章 · 摩天轮下的绑票（限时营救 + 摩天轮名场面 + 选择） ─────────
   CH.push({
     kicker: 'ACT II · CHAPTER 7', tag: '第七章', title: '第七章 · 摩天轮下的绑票', sub: '限时营救 · 蛇皮的去留',
     steps: [
-      sTalk('', [
+      sCine([
         d('phone', '老K：小满被蛇皮的人带走了！他让你今晚十二点去贺龙体育场后门，拿账本和磁带换人。'),
         d('phone', '蛇皮：一个人来。多带一个人，就等着给她收尸。'),
-      ], {}),
+        d('you', '……等着。'),
+      ], { bars: true, shot: 'front', time: 23.2, caption: '贺龙体育场 · 深夜' }),
       sGoto('去贺龙体育场后门赴约', function () { return spot('helong'); }, 7, {
         sub: '路远，按 F 上车 · 小心有埋伏',
         arrive: function (p) {
@@ -967,11 +1238,16 @@
       ], {}),
       sTimed('限时冲去长沙摩天轮救小满', function () { return spot('motianlun'); }, 6.5, 100, {
         live: '限时营救', timeout: '超时了！蛇皮要撕票，快！',
+        enter: function () { api().setTime(23.4); },
         arrive: function (p) {
           npcAt('man', p, sfCast('SF_College') || 'RPM_Female_02', 'idle-foldarms', 2.0, 1.4);
           npcAt('she', p, 'RPM_Male_03_B', 'idle', -2.0, 1.2);
         },
       }),
+      sQTE('摩天轮 · 最高点', [
+        { key: 'Space', keyLabel: '空格 · 跃出轿厢', caption: '从一座轿厢跃向另一座', win: 2.2, hitFlash: '#ffe9b0', hitSlow: 0.35 },
+        { key: 'KeyE', keyLabel: 'E · 抓住钢架', caption: '抓住钢架，翻进对面轿厢', win: 2.2, hitFlash: '#ffe9b0', hitSlow: 0.3 },
+      ], { bars: true, shot: 'hero', caption: '长沙摩天轮 · 最高点', after: function () { if (NC.Cinema) NC.Cinema.caption('落地。湘江的灯在脚下晃了一下。', 2800); } }),
       sNpc('和蛇皮做个了断', 'she', [
         d('she', '别过来！……我手里有人质！'),
         d('man', '别听他放屁，绳子是松的。'),
@@ -999,11 +1275,17 @@
           after: function () { S.flags.sheCaught = true; stat('conscience', 1); stat('bond', 1); api().giveMoney(1000); stat('money', 1000); api().notify('蛇皮被警方带走 · 获得 $1000 赏金', '#7dffb2'); },
         },
       ], { prompt: '放他走，还是交给警察？', after: function () { api().removeNpc('she'); } }),
-      sTalk('', [
+      sCine([
         d('man', '……吓死我了。'),
-        d('man', '不过我听见蛇皮打电话，沈白鹭下周三要在火车站货运场走一批货，货单锁在站长室。'),
+        d('man', '其实……我是故意让他绑的。他车上有我放的定位器，我就是想看看他把我带去哪。'),
+        d('you', '你疯了。'),
+        d('man', '彼此彼此。'),
+        d('man', '不过我真听见他打电话——沈白鹭下周三要在火车站货运场走一批货，货单锁在站长室。'),
         d('man', '你救了我一命，这事我跟你干到底。'),
-      ], { after: function () { stat('bond', 2); api().removeNpc('man'); api().notify('新目标：去长沙火车站货运场', '#ffe08a'); } }),
+      ], {
+        bars: true, shot: 'side', time: 23.5, caption: '长沙摩天轮 · 控制室',
+        after: function () { stat('bond', 2); api().removeNpc('man'); api().notify('新目标：去长沙火车站货运场', '#ffe08a'); },
+      }),
       sWanted('摩天轮保安报了警！甩掉警察', { n: 2, sub: '远离警车与警察，热度降下来通缉就会消除' }),
     ],
   });
@@ -1014,6 +1296,8 @@
     steps: [
       sGoto('去长沙火车站货运场', function () { return spot('huochezhan'); }, 7, {
         sub: '路远，按 F 上车 · 火车站人多眼杂',
+        enter: function () { api().setTime(17.5); if (NC.Cinema) { NC.Cinema.caption('长沙火车站 · 货运场', 3400); NC.Cinema.bars(true); } },
+        leave: function () { if (NC.Cinema) NC.Cinema.bars(false); },
         arrive: function (p) { npcAt('zhou', p, 'RPM_Male_04', 'idle-foldarms', 2.2, 1.2); },
       }),
       sNpc('和刑警周平搭话', 'zhou', [
@@ -1022,39 +1306,44 @@
         d('zhou', '刚才有辆白鹭集团的黑色货柜车从月台开走了，车上八成就是今晚的货单。'),
         d('zhou', '截住它。我在这里替你盯着货运场。'),
       ], { after: function () { api().notify('按 F 上车 · 追上并逼停黑色货柜车', '#ffe08a'); } }),
-      // 真实路网追逐：贴近 2.5 秒或打伤车辆即可逼停
       sChase('追上并逼停白鹭集团的货柜车', 'EG_TRUCK', {
         type: 'suv', color: 0x1d2028, speed: 18,
         route: function () { return roadRoute(spot('huochezhan'), 10); },
         live: '贴近或开火逼停货柜车',
       }),
-      sTalk('', [
+      sCine([
         d('nar', '货柜车歪在路边，司机弃车而逃。后厢里是几只贴着「工艺品」封条的木箱，还有一张货运单。'),
         d('nar', '单子上写着：白鹭集团 · 收货方境外 · 发货人沈白鹭。'),
-      ], { after: function () { api().giveMoney(500); stat('money', 500); api().notify('截获货运单 · +$500', '#7dffb2'); } }),
+      ], {
+        bars: true, shot: 'orbit', time: 18.2, caption: '货运场外 · 黄昏',
+        news: '火车站货运场发生车辆碰撞，警方介入调查',
+        after: function () { api().giveMoney(500); stat('money', 500); api().notify('截获货运单 · +$500', '#7dffb2'); },
+      }),
       sGoto('去站长室破解货运清单', function () { return spot('huochezhan2'); }, 6.5, {
         sub: '电子锁需要一点时间 · 守住终端',
       }),
       sHold('守住站长室终端，破解货柜清单', function () { return spot('huochezhan2'); }, 5, 20, {
         live: '清单破解进度', waves: [8, 15], waveNotify: '白鹭的人赶来抢终端了！顶住！',
       }),
-      sTalk('', [
+      sCine([
         d('phone', '老K：货单我看到了——什么工艺品，箱子里装的是当年从省博物馆流出去的那批东西！'),
         d('phone', '老K：还有，陈叔的粉面馆今天没开门。门上贴了张字条：“白鹭请我喝茶，勿念。”'),
         d('phone', '小满：陈叔被他们带走了！沈白鹭名下的车最后出现在湘江风光带的白鹭公馆！'),
-      ], {}),
+        d('you', '……陈叔。'),
+      ], { bars: true, shot: 'front', time: 19.0, caption: '星城网咖 · 电话', news: '黄兴路老长沙粉面馆今日未营业，店主失联' }),
       sWanted('车站警报响了！甩掉警察', { n: 2, sub: '从货运场后门撤，周队会替你拖住一部分警察' }),
     ],
   });
 
-  // ───────── 第九章 · 白鹭公馆（夜潜 + 选择） ─────────
+  // ───────── 第九章 · 白鹭公馆（中点反转 · 陈叔的秘密） ─────────
   CH.push({
-    kicker: 'ACT II · CHAPTER 9', tag: '第九章', title: '第九章 · 白鹭公馆', sub: '夜潜救人 · 是否联合警方',
+    kicker: 'ACT II · CHAPTER 9', tag: '第九章', title: '第九章 · 白鹭公馆', sub: '中点反转 · 二十年前的那张货单',
     steps: [
-      sTalk('', [
+      sCine([
         d('k', '（电话）白鹭公馆夜里换岗，守卫比白天少一半。'),
         d('k', '（电话）我把地址发你手机了。记住：先潜进去，别把整条街的枪手都招来。'),
-      ], {}),
+        d('you', '……知道了。'),
+      ], { bars: true, shot: 'front', time: 22.5, caption: '湘江风光带 · 白鹭公馆 · 夜' }),
       sGoto('夜里摸到湘江风光带白鹭公馆外', function () { return spot('xiangjiang'); }, 7, { sub: '路远，按 F 上车 · 夜里动手' }),
       sStealth('潜入白鹭公馆后院救陈叔', function () {
         const b = spot('xiangjiang'); return near(b, -28, -20);
@@ -1069,40 +1358,60 @@
           });
         },
       }),
-      sTalk('', [
+      sCine([
         d('nar', '你在后院茶室里找到陈叔。他坐在藤椅上，面前的茶还冒着热气。'),
         d('chen', '来了？坐。他们没为难我，就是让我给你带句话。'),
         d('chen', '明晚十点，橘子洲头，白鹭号游船。沈白鹭要你带着账本和磁带上船。'),
         d('chen', '他说，一个人来。'),
         d('you', '那就不去。'),
         d('chen', '……账本下半本在他手里。你不去，你爸的名字就永远只是一行“失足落水”。'),
-      ], {}),
-      sChoice('怎么走下一步？', [
-        d('nar', '陈叔把茶碗推到一边，看着你。'),
+      ], {
+        bars: true, shot: 'side', time: 22.6, caption: '白鹭公馆 · 后院茶室',
+        enter: function () { npcAt('chen', api().playerPos(), 'Male_Adult_18', 'idle-foldarms', 2.0, 1.2); },
+      }),
+      sCine([
+        d('chen', '有件事，我瞒了你二十年。'),
+        d('chen', '那天夜里，把货单交给白鹭的人，是我。'),
+        d('nar', '茶碗里的热气一点点散尽。'),
+        d('chen', '你爸不是自己走上那条船的。是我跟他说，最后一趟，送完就不干了。'),
+        d('chen', '我没敢报案。我开了二十年粉面馆，就是在等你回来。'),
+        d('nar', '他把下半本账和一张白鹭号的船票推到你面前。'),
+        d('chen', '你要恨我，等这事了了再恨。'),
+      ], {
+        bars: true, shot: 'front', time: 22.7, caption: '二十年前 · 真相',
+        flash: 60, flashColor: '#ffe9b0',
+        after: function () { S.flags.chenTruth = true; api().notify('陈叔交出了下半本账和白鹭号船票', '#ffd166'); },
+      }),
+      sChoice('你怎么面对陈叔？', [
+        d('nar', '茶凉了。陈叔低着头，没有看你。'),
       ], [
         {
-          label: '交给周队，让警察收网',
+          label: '把粉吃完，说「先办正事」',
           lines: [
-            d('you', '我不去送死。东西交给周队，让警察在江边等着。'),
-            d('phone', '周队：好。明晚我带人在橘子洲大桥下设伏，但船上得有人接应——只能是你。'),
-            d('chen', '……长大了。'),
+            d('you', '……粉凉了。'),
+            d('nar', '你低头把最后一口粉吃完，放下筷子。'),
+            d('you', '先办正事。这笔账，完了再跟你算。'),
+            d('chen', '……好。'),
           ],
-          after: function () { S.flags.policeBackup = true; stat('conscience', 1); api().notify('已联合周队 · 明晚江边会有埋伏', '#9fe8ff'); },
+          after: function () { S.flags.chenForgiven = true; stat('bond', 2); api().notify('你选择了先办正事 · 羁绊 +2', '#7dffb2'); },
         },
         {
-          label: '自己去，亲手了结',
+          label: '“我现在没法原谅你。”',
           lines: [
-            d('you', '这是我的家事。我自己去。'),
-            d('chen', '你跟你爸一个犟脾气。'),
-            d('phone', '小满：那我陪你去。别劝我。'),
+            d('you', '二十年。你每天看着我吃粉的时候，就没想过今天？'),
+            d('chen', '想过。每天都想。'),
+            d('nar', '你把账本收进怀里，没有再看那碗粉一眼。'),
           ],
-          after: function () { S.flags.policeBackup = false; stat('bond', 1); api().notify('决定独自赴约 · 小满会陪着你', '#ffe08a'); },
+          after: function () { S.flags.chenCold = true; stat('conscience', 1); stat('bond', -1); api().notify('你选择了暂时不原谅 · 良知 +1', '#7dffb2'); },
         },
-      ], { prompt: '交给警察，还是自己去？' }),
-      sTalk('', [
+      ], { prompt: '原谅他，还是暂时不原谅？' }),
+      sCine([
         d('chen', '去准备吧。老K在网咖等你。'),
         d('chen', '还有——九爷托人送来一句话：太平街旧码头，他有些东西要当面交给你。'),
-      ], { after: function () { api().removeNpc('chen'); } }),
+      ], {
+        bars: true, shot: 'back', time: 22.8, caption: '湘江风光带 · 夜',
+        after: function () { api().removeNpc('chen'); api().notify('新目标：去星城网咖找老K拿装备', '#ffe08a'); },
+      }),
       sGoto('去星城网咖找老K拿装备', function () { return doorPos('netcafe'); }, 5.5, { sub: '走到门口按 E 进入' }),
       sInside('走进星城网咖', 'netcafe', {
         mark: function () { return doorPos('netcafe'); }, enter: function () { netcafeCast(); },
@@ -1110,6 +1419,8 @@
       sNpc('从老K手里接过装备', 'k', [
         d('k', '来了。冲锋枪，满弹匣；账本和磁带我复制了三份，一份发给了周队。'),
         d('k', '要是明晚你没回来，我就把三份一起公开。'),
+        d('man', '我哥当年在白鹭集团做会计。三年前，他们说他出了车祸。'),
+        d('man', '所以我查的不只是你的账。'),
         d('man', '九爷在太平街旧码头等你。他说……这回换他送你一程。'),
       ], {
         after: function () {
@@ -1125,10 +1436,10 @@
   CH.push({
     kicker: 'ACT II · CHAPTER 10', tag: '第十章', title: '第十章 · 九爷的债', sub: '太平街 · 欠了二十年的账',
     steps: [
-      sTalk('', [
+      sCine([
         d('phone', '九爷：太平街旧码头，我等你。把枪带上——沈白鹭已经知道我手里有下半本账。'),
         d('nar', '电话那头传来一阵咳嗽，和湘江边熟悉的风声。'),
-      ], {}),
+      ], { bars: true, shot: 'front', time: 22.0, caption: '太平街 · 旧码头 · 夜' }),
       sGoto('去太平街旧码头见九爷', function () { return spot('taiping'); }, 6.5, {
         sub: '第三根缆桩旁边',
         arrive: function (p) { npcAt('jiu', p, 'RPM_Male_06', 'idle-foldarms', 2.2, 1.2); },
@@ -1145,30 +1456,33 @@
         { n: 4, boss: true, notify: '带头的枪手扑向缆桩！' },
         { n: 3, notify: '街口又来了一车人！' },
       ], { sub: '守住旧码头 · 别让账本被抢走' }),
-      sTalk('', [
+      sCine([
         d('nar', '枪声停了。九爷靠在缆桩上，衣襟被血浸透，手里还攥着那张 1998 年的渡船合影。'),
         d('jiu', '……告诉陈叔，粉面馆的租子，我替他交到今年年底了。'),
         d('jiu', '也告诉你爸……我没拉住他，但我记了二十年。'),
         d('nar', '他闭上眼。江风把那本黑色封皮的账册吹到你脚边。'),
         d('phone', '小满：我全听见了……别愣着，回去，把这事了了。'),
-      ], { after: function () { stat('conscience', 1); stat('bond', 1); api().notify('获得：账本下半册 · 九爷的托付', '#ffd166'); } }),
-      sTalk('', [
+      ], {
+        bars: true, shot: 'orbit', time: 22.2, caption: '太平街 · 旧码头',
+        news: '太平街旧码头发生大规模斗殴，一名男子当场死亡',
+        after: function () { S.flags.jiuDead = true; stat('conscience', 1); stat('bond', 1); api().notify('获得：账本下半册 · 九爷的托付', '#ffd166'); },
+      }),
+      sCine([
         d('k', '（电话）上下两本都齐了。明晚白鹭号，沈白鹭跑不掉。'),
         d('phone', '周队：明晚十点，我在橘子洲大桥下等你们。记住，别擅自行动。'),
-      ], {}),
+        d('nar', '江对岸，烟花照常升起。你低头看了一眼手里的账本——封皮上，还留着九爷的血。'),
+      ], { bars: true, shot: 'wide', time: 22.3, caption: '橘子洲 · 对岸', news: '警方通报：太平街斗殴案正在调查，一名年轻男子被列为嫌疑人' }),
     ],
   });
 
-  // ═══════════════ 第三幕 · 白鹭之夜 ═══════════════
-
-  // ───────── 第十一章 · 大桥下的交易（护送 + 反埋伏 + 选择） ─────────
+  // ───────── 第十一章 · 大桥下的交易（护送 + 反埋伏 + 选择 + 至暗时刻） ─────────
   CH.push({
     kicker: 'ACT III · CHAPTER 11', tag: '第十一章', title: '第十一章 · 大桥下的交易', sub: '护送小满 · 周队的算盘',
     steps: [
-      sTalk('', [
+      sCine([
         d('phone', '周队：证据交接不能在电话里说。今晚八点，带小满和账本到橘子洲大桥南端，我一个人来。'),
         d('man', '（电话）我带着备份U盘。你护着我，别让白鹭的人半路截了。'),
-      ], {}),
+      ], { bars: true, shot: 'wide', time: 18.6, caption: '橘子洲大桥 · 黄昏' }),
       sEscort('护送小满携证据前往橘子洲大桥', 'man', function () {
         const b = api().playerPos();
         return [{ x: b.x, z: b.z }, near(b, 40, -24), near(b, 84, -38), near(b, 126, -16)];
@@ -1207,23 +1521,83 @@
           after: function () { S.flags.zhouDeal = true; stat('conscience', -1); api().clearWanted(); api().notify('与周队达成临时交易', '#ffe08a'); },
         },
       ], { prompt: '揭穿周队，还是先借他之力？', after: function () { api().removeNpc('zhou'); } }),
-      sTalk('', [
-        d('man', '不管周队怎么样，沈白鹭今晚必须在白鹭号上。'),
-        d('k', '（电话）船停在橘子洲头南岸，三层甲板。我给你们争取了最后两小时。'),
-      ], { after: function () { stat('bond', 1); api().notify('新目标：去橘子洲头登白鹭号', '#ffe08a'); } }),
+      sCine([
+        d('nar', '桥下突然响起警笛。不是周队的人——是沈白鹭的人。他们一直在等你们把证据凑齐。'),
+        d('nar', '混乱中，小满把你推向桥墩后面，自己挡在了前面。'),
+        d('man', '……带着U盘走！我哥的账，不能就这么算了！'),
+        d('nar', '警笛越来越近，沈白鹭的人撤了。你把小满扶上赶来的救护车，她攥着你的手。'),
+        d('man', '……U盘还在。去船上。替我哥，也替陈叔。'),
+        d('nar', '雨越下越大。橘子洲大桥上，只剩你一个人。'),
+      ], {
+        bars: true, shot: 'wide', time: 19.5, caption: '橘子洲大桥 · 雨夜',
+        news: '橘子洲大桥发生警匪交火，一名女子受伤送医',
+        slow: [0.75, 1.6],
+        after: function () { S.flags.xiaomanHurt = true; stat('bond', 1); api().notify('至暗时刻 · 新目标：去橘子洲头', '#ffe08a'); },
+      }),
     ],
   });
 
-  // ───────── 第十二章 · 白鹭号（多点安放 + boss + 限时撤离） ─────────
+  // ═══════════════ 第三幕 · 白鹭之夜 ═══════════════
+
+  // ───────── 第十二章 · 父亲的渡船（1998 可玩闪回） ─────────
   CH.push({
-    kicker: 'ACT III · CHAPTER 12', tag: '第十二章', title: '第十二章 · 白鹭号', sub: '劫案 · 三层甲板 · 限时撤离',
+    kicker: 'ACT III · CHAPTER 12', tag: '第十二章', title: '第十二章 · 父亲的渡船', sub: '1998 年 · 湘江 · 雾夜',
     steps: [
-      sTalk('', [
+      sCine([
+        d('nar', '你靠着桥墩坐下。雨停了。江面上起了雾。'),
+        d('nar', '雾里有一盏煤油灯。那是 1998 年的湘江。'),
+        d('nar', '你成了年轻时的父亲。你知道接下来会发生什么——但你什么都改变不了。'),
+      ], {
+        bars: true, memory: true, shot: 'wide', time: 23.0, blackout: 500, caption: '1998 年 · 湘江 · 雾夜',
+        teleport: function () { return spot('dufu'); },
+        after: function () { if (NC.Cinema) NC.Cinema.fade(false, 1200); },
+      }),
+      sMemory('在雾里藏好账本与船票', function () {
+        const b = spot('dufu');
+        const p1 = near(b, 10, -8), p2 = near(b, -12, -10), p3 = near(b, 2, 8);
+        return [
+          { x: p1.x, z: p1.z, lines: [
+            d('nar', '年轻的父亲蹲在渡船的舱板下，把账本拆成三份，用油纸一层层包好。'),
+            d('hai', '“三处地方，等他长大了自己去找。”'),
+          ] },
+          { x: p2.x, z: p2.z, lines: [
+            d('nar', '雾里，一个孩子趴在长凳上睡着了。'),
+            d('hai', '“……别醒。等你长大了，再醒。”'),
+            d('nar', '他把三张船票塞进孩子的口袋，转身走向码头。'),
+          ] },
+          { x: p3.x, z: p3.z, lines: [
+            d('nar', '码头上，雷子已经等在那里。陈叔站在更远的雾里，低着头。'),
+            d('hai', '“老陈？……你……”'),
+            d('nar', '雾太浓了。你只听见一声闷响，和一串很快被江水吞掉的脚步声。'),
+            d('nar', '（二十年后，你终于知道那一夜真正发生了什么。）'),
+          ] },
+        ];
+      }, {
+        caption: '1998 年 · 湘江 · 雾夜', time: 23.0, sub: '走进雾里的光点',
+        onPoint: function (i) { if (NC.Cinema) NC.Cinema.caption(['藏账本', '藏船票', '走上渡船'][i] || '', 2400); },
+      }),
+      sCine([
+        d('nar', '你睁开眼。天快亮了。胸口那张船票，被体温焐得发烫。'),
+        d('nar', '你站起来，把船票折成四折，放回口袋。'),
+        d('you', '该上船了。'),
+      ], {
+        bars: true, memory: false, shot: 'front', time: 5.6, caption: '现在 · 橘子洲大桥 · 天亮',
+        after: function () { api().notify('新目标：夜里登白鹭号', '#ffe08a'); },
+      }),
+    ],
+  });
+
+  // ───────── 第十三章 · 白鹭号（多点安放 + 对质 + boss + 限时撤离） ─────────
+  CH.push({
+    kicker: 'ACT III · CHAPTER 13', tag: '第十三章', title: '第十三章 · 白鹭号', sub: '劫案 · 三层甲板 · 限时撤离',
+    steps: [
+      sCine([
         d('k', '（电话）船上有三层。我在三个位置标了点，把追踪器装上，警方才能锁定整条走私链。'),
-        d('man', '装完就撤，别恋战。我在岸上等你。'),
-      ], {}),
-      sGoto('夜里赶到橘子洲头，登上白鹭号', function () { return spot('juzi'); }, 8, {
-        sub: '路远，按 F 上车 · 船停在洲头南岸',
+        d('man', '（短信）我没事，缝了几针。装完就撤，别恋战——我在岸上等你。'),
+        d('nar', '白鹭号停在洲头南岸，三层甲板亮着灯。烟花在它身后炸开。'),
+      ], {
+        bars: true, shot: 'orbit', time: 22.3, caption: '橘子洲头 · 白鹭号 · 深夜',
+        teleport: function () { return spot('juzi'); }, fireworks: true,
       }),
       sMulti('在白鹭号三处关键位置安放追踪器', function () {
         const b = spot('juzi');
@@ -1232,7 +1606,8 @@
         r: 4.5, live: '追踪器安放', color: 0x4fe8ff,
         onEach: function (i, p) { api().notify('追踪器 ' + (i + 1) + '/3 已安放', '#7dffb2'); api().spawnGang(p.x, p.z, 2, {}); },
       }),
-      sNpc('在顶层甲板与沈白鹭对质', 'shen', [
+      sCine([
+        d('nar', '舷梯尽头，顶层甲板亮着一盏灯。沈白鹭坐在桌后，面前摆着两只茶杯。'),
         d('shen', '你跟你父亲长得真像。尤其是眼睛，都不肯低头。'),
         d('you', '二十年前那批货，是你运的。'),
         d('shen', '是我。那年头，一船文物能换半座城的地皮。你父亲看见的，是白鹭号底舱里的东西。'),
@@ -1240,8 +1615,11 @@
         d('you', '账本下半本呢？'),
         d('shen', '它从来不在纸上，在船上，在今晚的货柜里。'),
         d('shen', '把追踪器拆了，你可以带着陈叔的粉面馆好好活着。或者……今晚谁也别想离开洲头。'),
+        d('shen', '你开枪，这座城明天就没有白鹭了。'),
+        d('nar', '他端起茶杯，像在等你落座。烟花在他身后炸开，照亮了整条湘江。'),
       ], {
-        enter: function () { npcAt('shen', api().playerPos(), sfCast('SF_Urban') || 'RPM_Male_06_G', 'idle-foldarms', 4, 2); },
+        bars: true, shot: 'side', time: 22.4, caption: '白鹭号 · 顶层甲板',
+        enter: function () { npcAt('shen', api().playerPos(), sfCast('SF_Urban') || 'RPM_Male_06_G', 'idle-foldarms', 3.6, 1.8); },
         after: function () { api().removeNpc('shen'); },
       }),
       sWaves('击退白鹭号的保镖队', [
@@ -1252,61 +1630,106 @@
       sTimed('带着账本在 90 秒内撤离到洲头台阶', function () { return near(spot('juzi'), 18, -10); }, 6, 90, {
         live: '限时撤离 · 船要起锚了', timeout: '船身开始移动！重新计时，快撤！',
       }),
-      sTalk('', function () {
-        const lines = [ d('nar', '你踉跄冲上洲头台阶，身后白鹭号的灯一盏一盏熄灭。') ];
+      sCine(function () {
+        const lines = [
+          d('nar', '你踉跄冲上洲头台阶，身后白鹭号的灯一盏一盏熄灭。'),
+          d('phone', '老K：全城的霓虹灯牌我都黑了！现在上面只写着两个字——白鹭。'),
+        ];
         if (S.flags.zhouExposed) lines.push(d('zhou', '（电话）督察组已控制了码头。账本交给我，剩下的我按程序办。'));
         else lines.push(d('zhou', '（电话）干得漂亮。货柜我收下了，账本也先放我这儿吧。'));
         lines.push(d('man', '……你终于回来了。'));
         return lines;
-      }, { after: function () { stat('bond', 1); } }),
+      }, {
+        bars: true, shot: 'wide', time: 22.6, caption: '橘子洲头 · 台阶',
+        news: '白鹭号游船深夜起火，警方封锁橘子洲码头',
+        after: function () { stat('bond', 1); },
+      }),
     ],
   });
 
-  // ───────── 第十三章 · 世界之巅（储蓄 / 羁绊 / 良知 → 多结局） ─────────
+  // ───────── 第十四章 · 世界之巅（终局 · 最后一步 · 四结局） ─────────
   CH.push({
-    kicker: 'ACT III · CHAPTER 13', tag: '第十三章', title: '第十三章 · 世界之巅', sub: '二十年的账 · 你的结局',
+    kicker: 'ACT III · CHAPTER 14', tag: '第十四章', title: '第十四章 · 世界之巅', sub: '二十年的账 · 你的结局',
     steps: [
-      sTalk('', function () {
-        const cash = api() ? api().money() : 0;
-        const bond = S.stats.bond || 0, cons = S.stats.conscience || 0;
-        const lines = [
-          d('nar', '橘子洲头，江风很大。警方把最后一只货柜封存，沈白鹭被押上警车。'),
-          d('nar', '你翻开那本牛皮账本，把二十年前那一页撕下来，放在台阶上，划着了火柴。'),
-          d('nar', '纸灰被风卷起来的时候，第一朵烟花在湘江上空炸开。'),
-        ];
-        if (cash >= 20000 && bond >= 10 && cons >= 3) {
-          S.flags.ending = 'true';
-          lines.push(d('chen', '（电话）账清了。回来吧，粉还热着，小满把儿子也接来了。'));
-          lines.push(d('man', '（电话）两万块攒够了，监护权的材料我递上去了。……我们赢了吗？'));
+      sCine([
+        d('nar', '橘子洲头，江风很大。警方把最后一只货柜封存，沈白鹭被押上警车。'),
+        d('nar', '你翻开那本牛皮账本，把二十年前那一页撕下来，放在台阶上，划着了火柴。'),
+        d('nar', '纸灰被风卷起来的时候，第一朵烟花在湘江上空炸开。'),
+      ], { bars: true, shot: 'orbit', time: 22.0, fireworks: true, caption: '橘子洲头 · 夜' }),
+      sChoice('最后一步怎么走？', [
+        d('nar', '账本只剩最后一页。上面是二十年前那晚所有人的名字。'),
+        d('nar', '交给法庭，还是让这一页随你一起消失？'),
+      ], [
+        {
+          label: '把证据交给督察组，留在长沙',
+          lines: [
+            d('you', '账清了。该谁还的，谁还。'),
+            d('nar', '你把最后一页放进证物袋，看着警车驶过橘子洲大桥。'),
+          ],
+          after: function () { S.flags.alone = false; stat('conscience', 1); api().notify('你选择留下来，把一切交给法庭', '#7dffb2'); },
+        },
+        {
+          label: '独自扛下一切，让所有人脱身',
+          lines: [
+            d('you', '这一页，我带走。'),
+            d('nar', '你把最后一页折好，放进口袋，和那张旧船票放在一起。'),
+          ],
+          after: function () { S.flags.alone = true; stat('bond', 1); api().notify('你选择一个人扛下所有', '#ffe08a'); },
+        },
+      ], { prompt: '交给法庭，还是一个人带走？' }),
+      sCine(function () {
+        const kind = endingKind();
+        S.flags.ending = kind;
+        const lines = [];
+        if (kind === 'true') {
+          lines.push(d('chen', '（电话）账清了。回来吧，粉还热着。小满把儿子也接来了。'));
+          lines.push(d('man', '（电话）钱攒够了，监护权的材料我递上去了。……我们赢了吗？'));
           lines.push(d('you', '赢了。今晚谁也不用再躲。'));
           lines.push(d('nar', '【真结局 · 湘江旧渡】你和小满回到粉面馆，陈叔把三副碗筷摆得整整齐齐。'));
           lines.push(d('nar', '江对岸，烟花一直放到天亮。'));
-        } else if (cons <= 0 || S.flags.zhouDeal) {
-          S.flags.ending = 'dark';
+        } else if (kind === 'ferryman') {
+          lines.push(d('nar', '【结局 · 夜渡人】你把最后一页带上了离开长沙的夜班车。车窗外，烟花照常升起。'));
+          lines.push(d('man', '（电话）……你去哪了？粉给你留着。'));
+          lines.push(d('you', '别等我了。替我看着这座城。'));
+          lines.push(d('nar', '后来，湘江边多了一个传说：有个叫“夜渡人”的年轻人，一个人把半座城掀了个底朝天，然后消失在雾里。'));
+        } else if (kind === 'dark') {
           lines.push(d('zhou', '（电话）证据我收到了。至于你……今晚的事，就当没发生过吧。'));
           lines.push(d('nar', '账本烧尽了，可白鹭留下的东西还留在你手上。'));
           lines.push(d('man', '（电话）……你连我也一起算进去了，对不对？'));
           lines.push(d('nar', '【结局 · 一身烟火】你保住了自己，却把最该守住的人留在了江那边。'));
         } else {
-          S.flags.ending = 'bitter';
           lines.push(d('chen', '（电话）回来吧。粉还热着。'));
           lines.push(d('man', '（电话）烟花开得真好。……前面还长，我们不急。'));
           lines.push(d('nar', '【结局 · 余烬】白鹭倒了，账也清了，可有些路要慢慢走完。'));
-          lines.push(d('nar', '提示：攒够 $20,000 家庭储蓄、与小满关系更深、多做留有余地的选择，可解锁真结局。'));
+          lines.push(d('nar', '提示：攒够 $7,000 家庭储蓄（别乱花钱）、与重要的人羁绊够深（≥12）、多做留有余地的选择（良知 ≥4），可解锁真结局；也可以选择独自扛下一切，成为“夜渡人”。'));
         }
         return lines;
       }, {
+        bars: true, shot: 'sky', time: 22.0, fireworks: true, caption: '橘子洲头 · 烟花',
         after: function () {
           api().giveMoney(8000); stat('money', 8000);
           if (api().faceTo) api().faceTo(-1830, 1600);
           api().fireworks();
-          api().notify('主线完结 · 结局：「' + (S.flags.ending === 'true' ? '湘江旧渡' : S.flags.ending === 'dark' ? '一身烟火' : '余烬') + '」', '#7dffb2');
+          const e = S.flags.ending;
+          api().notify('主线完结 · 结局：「' + (e === 'true' ? '湘江旧渡' : e === 'ferryman' ? '夜渡人' : e === 'dark' ? '一身烟火' : '余烬') + '」', '#7dffb2');
         },
       }),
-      sTalk('', [
-        d('phone', '老K：喂，别发呆了，回来吃粉。我请客。'),
-        d('nar', '湘江旧渡的故事结束了——但另一张船票，才刚刚开始。'),
-      ], { after: function () { api().notify('第二季「新船票」筹备中 · 自由模式已解锁', '#ffd166'); } }),
+      sCine(function () {
+        const lines = [ d('phone', '老K：喂，别发呆了，回来吃粉。我请客。') ];
+        if (S.flags.chenForgiven) lines.push(d('chen', '（电话）今天粉里多给你卧了个蛋。'));
+        else lines.push(d('chen', '（电话）……店里给你留了张桌子。'));
+        if (S.flags.sheFree) lines.push(d('nar', '听说蛇皮在码头露过一面，把一沓货单塞进了派出所的信箱。'));
+        else if (S.flags.sheCaught) lines.push(d('nar', '蛇皮在拘留所里把该说的都说了，一句没落。'));
+        if (S.flags.zhouExposed) lines.push(d('nar', '周队被督察组带走那天，橘子洲大桥上堵了半小时车。'));
+        else if (S.flags.zhouDeal) lines.push(d('nar', '周队升了。你偶尔在新闻里看见他，西装比以前更挺。'));
+        lines.push(d('nar', '九爷的骨灰埋在了湘江边。陈叔说，以后每年清明，多摆一副碗筷。'));
+        lines.push(d('nar', '湘江旧渡的故事结束了——但另一张船票，才刚刚开始。'));
+        return lines;
+      }, {
+        bars: true, shot: 'orbit', time: 22.0, fireworks: true, caption: '烟花落尽之后',
+        after: function () { api().notify('第二季「新船票」筹备中 · 自由模式已解锁', '#ffd166'); },
+      }),
+      sCredits(function () { return creditsHtml(); }, 14, { t: '片尾字幕', sub: '点击 / 按 E 跳过' }),
     ],
   });
 
@@ -1318,6 +1741,42 @@
     freeSub: '按 G 可随时放橘子洲烟花 · 随机差事已恢复 · 第二季「新船票」筹备中',
     onEnter: function () { api().notify('主线完结！随机差事已恢复，按 G 可放橘子洲烟花', '#ffd166'); },
   });
+
+  // ============================================================ 结局与片尾
+  function endingKind() {
+    const cash = api() ? api().money() : 0;
+    const bond = S.stats.bond || 0, cons = S.stats.conscience || 0;
+    if (cons <= 0 || S.flags.zhouDeal) return 'dark';
+    if (S.flags.alone) return 'ferryman';
+    if (cash >= 7000 && bond >= 12 && cons >= 4) return 'true';
+    return 'bitter';
+  }
+  function creditsHtml() {
+    const kind = S.flags.ending || endingKind();
+    const name = kind === 'true' ? '湘江旧渡' : kind === 'ferryman' ? '夜渡人' : kind === 'dark' ? '一身烟火' : '余烬';
+    const bond = S.stats.bond || 0, cons = S.stats.conscience || 0, cash = api() ? api().money() : 0;
+    const row = function (k, v) { return '<div class="cr-l">' + k + ' · <b>' + v + '</b></div>'; };
+    return '' +
+      '<div class="cr-k">XINGCHENG · CHANGSHA</div>' +
+      '<div class="cr-t">湘江旧渡</div>' +
+      '<div class="cr-s">结局 · ' + name + '</div>' +
+      '<div class="cr-h">你 的 选 择</div>' +
+      row('蛇皮', S.flags.sheCaught ? '交给了警察' : (S.flags.sheFree ? '放他走了' : '——')) +
+      row('陈叔', S.flags.chenForgiven ? '把粉吃完，先办正事' : '我现在没法原谅你') +
+      row('周队', S.flags.zhouExposed ? '当场揭穿' : '暂时妥协') +
+      row('最后一页', S.flags.alone ? '一个人带走' : '交给法庭') +
+      '<div class="cr-h">你 的 长 沙</div>' +
+      row('家庭储蓄', '$' + Math.round(cash)) +
+      row('羁绊', String(bond)) +
+      row('良知', String(cons)) +
+      '<div class="cr-h">主 演</div>' +
+      '<div class="cr-l">你 · 陈叔 · 小满 · 老K · 九爷 · 雷子 · 蛇皮 · 周队 · 沈白鹭 · 阿海</div>' +
+      '<div class="cr-h">特 别 出 演</div>' +
+      '<div class="cr-l">黄兴路粉面馆 · 星城网咖 · 国金中心 · 天心阁 · 杜甫江阁 · 太平街旧码头 · 橘子洲头 · 岳麓山 · 贺龙体育场 · 长沙摩天轮 · 长沙火车站 · 白鹭公馆 · 橘子洲大桥 · 白鹭号</div>' +
+      '<div class="cr-h">制 作</div>' +
+      '<div class="cr-l">星城长沙 3D · 第二季「新船票」筹备中</div>' +
+      '<div class="cr-l" style="margin-top:26px;color:rgba(255,255,255,.5)">江风很大。粉还热着。</div>';
+  }
 
   // ============================================================ 状态机
   function enterStep() {
