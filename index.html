@@ -97,6 +97,17 @@
   #dmg { position: fixed; inset: 0; pointer-events: none; z-index: 9; opacity: 0; transition: opacity 0.25s;
     background: radial-gradient(ellipse at center, rgba(255, 40, 60, 0) 45%, rgba(255, 30, 50, 0.55) 100%); }
   #dmg.on { opacity: 1; transition: opacity 0.05s; }
+  /* 水下蓝色滤镜与游泳体力条 */
+  #underwater { position: fixed; inset: 0; pointer-events: none; z-index: 8; opacity: 0; transition: opacity 0.25s;
+    background: radial-gradient(ellipse at center, rgba(18, 106, 148, 0.24) 20%, rgba(6, 46, 82, 0.68) 100%); }
+  #underwater.on { opacity: 1; }
+  #swimHud { position: absolute; left: 18px; bottom: 142px; width: 264px; padding: 9px 14px;
+    border: 1px solid rgba(126, 226, 255, 0.42); border-radius: 8px; background: rgba(6, 24, 38, 0.66);
+    backdrop-filter: blur(6px); text-align: center; color: #d8f6ff; font-size: 11px; letter-spacing: 0.4px; }
+  #swimHud .st-label { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 10px; opacity: 0.85; }
+  #swimHud .st-track { height: 5px; border-radius: 4px; background: rgba(255,255,255,0.16); overflow: hidden; }
+  #swimHud .st-fill { height: 100%; width: 100%; border-radius: 4px; background: linear-gradient(90deg, #38c6ff, #a9f4ff); transition: width 0.08s linear; }
+  #swimHud .st-keys { margin-top: 6px; opacity: 0.82; }
 
 
   /* ---------------- 武器 / 商店 / 手机 / 武器轮盘 ---------------- */
@@ -255,6 +266,7 @@
 <canvas id="game" tabindex="0"></canvas>
 
 <div id="dmg"></div>
+<div id="underwater"></div>
 
 <div id="hud" class="hidden">
   <div class="hud-tl">
@@ -285,6 +297,12 @@
     <div class="row"><span><b>W A S D</b>移动 / 驾驶</span><span><b>鼠标</b>视角 / 瞄准</span><span><b>左键</b>开火</span><span><b>右键</b>举枪</span><span><b>R</b>换弹</span></div>
     <div class="row"><span><b>F</b>上下车 / 抢车</span><span><b>H</b>收小弟</span><span><b>J</b>任务中心</span><span><b>K</b>街头互动 / 地标</span><span><b>L</b>车库 / 资产</span><span><b>M</b>地标地图</span><span><b>空格</b>手刹 / 跳跃 / 翻越</span><span><b>Shift</b>奔跑 / 氮气</span><span><b>C</b>翻滚 / 冲刺滑铲</span><span><b>X</b>驾驶视角</span><span><b>B</b>贿赂消星</span><span><b>U</b>小弟驻守</span><span><b>1-6 / 滚轮</b>武器</span><span><b>Tab</b>武器轮盘</span></div>
     <div class="row"><span><b>E</b>进入建筑 / 商店互动</span><span><b>V</b>任务导航</span><span><b>O</b>拍照模式</span><span><b>N</b>手机</span><span><b>[ ]</b>车载电台</span><span><b>T</b>时间</span><span><b>Y</b>天气</span><span><b>G</b>橘子洲烟花</span><span><b>P</b>画质</span><span><b>- / =</b>灵敏度</span><span><b>Backspace</b>重新开始</span></div>
+    <div class="row"><span style="color:#8ee9ff"><b>入水游泳</b> · WASD 划水 / Shift 加速 / 空格上浮 / C 下潜 · 游回岸边自动上岸</span></div>
+  </div>
+  <div id="swimHud" class="hidden">
+    <div class="st-label"><span>游泳体力</span><span id="swimState">水面划行</span></div>
+    <div class="st-track"><div id="swimFill" class="st-fill"></div></div>
+    <div class="st-keys">WASD 划水 · Shift 加速 · Space 上浮 · C 下潜</div>
   </div>
   <div id="cross"><i></i><b></b><s></s><u></u><em></em></div>
   <div id="hitmark"><b></b><b></b><b></b><b></b></div>

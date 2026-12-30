@@ -24,9 +24,9 @@
       const cp0 = Math.cos(cam.pitch), fx0 = Math.sin(cam.yaw), fz0 = Math.cos(cam.yaw);
       const sh = player.aiming ? (player.inCover ? 0.52 : 0.66) : 0.42;
       tx = player.x - fz0 * sh;
-      ty = player.y + (player.slideT > 0 ? 0.95 : player.vaultT > 0 ? 1.7 : player.landT > 0 ? 1.3 : 1.5);
+      ty = player.y + (player.swimming ? (player.underwater ? 0.45 : 0.68) : player.slideT > 0 ? 0.95 : player.vaultT > 0 ? 1.7 : player.landT > 0 ? 1.3 : 1.5);
       tz = player.z + fx0 * sh;
-      dist = player.aiming ? (player.inCover ? 3.3 : 4.0) : 5.7;
+      dist = player.swimming ? (player.underwater ? 5.0 : 5.4) : player.aiming ? (player.inCover ? 3.3 : 4.0) : 5.7;
     }
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
@@ -36,7 +36,8 @@
       const k = Math.max(0.05, hit - 0.04);
       dx = tx + (dx - tx) * k; dy = ty + (dy - ty) * k; dz = tz + (dz - tz) * k;
     }
-    if (dy < 0.55) dy = 0.55;
+    const minY = player.swimming ? (player.underwater ? -0.35 : 0.42) : 0.55;
+    if (dy < minY) dy = minY;
     if (_inside()) {
       // 室内：把相机沿视线收进房间盒内（墙 / 天花板 / 地面）
       const c = _inside(), x0 = c.cx - c.RX + 0.4, x1 = c.cx + c.RX - 0.4, z0 = c.cz - c.RZ + 0.4, z1 = c.cz + c.RZ + 1.5, y0 = 0.5, y1 = c.H - 0.3;
@@ -145,7 +146,7 @@
         }
       }
     }
-    if (cam.y < 0.55) cam.y = 0.55;
+    if (cam.y < (player.swimming ? (player.underwater ? -0.35 : 0.42) : 0.55)) cam.y = player.swimming ? (player.underwater ? -0.35 : 0.42) : 0.55;
     if (_inside()) {
       cam.x = NC.clamp(cam.x, _inside().cx - _inside().RX + 0.35, _inside().cx + _inside().RX - 0.35);
       cam.z = NC.clamp(cam.z, _inside().cz - _inside().RZ + 0.35, _inside().cz + _inside().RZ + 1.45);
@@ -171,6 +172,7 @@
     }
     const targetFov = player.car
       ? (G.camMode === 1 ? 66 + Math.min(14, Math.abs(player.car.speed) * 0.26) : 62 + Math.min(15, Math.abs(player.car.speed) * 0.3))
+      : player.swimming ? (player.sprinting ? 70 : 66)
       : (player.aiming ? 52 : (player.sprinting ? 68 : 62));
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5);
     camera.updateProjectionMatrix();

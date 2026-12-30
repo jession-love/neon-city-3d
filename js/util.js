@@ -255,6 +255,14 @@ window.NC = {};
       reloadDone() { noise(0.05, 0.3, 3200, 900, 'bandpass'); tone(540, 0.04, 0.14, 'square', 260, 0.05); noise(0.04, 0.22, 2600, 800, 'bandpass', 0.09); },
       hit(head) { tone(head ? 1320 : 900, 0.05, 0.17, 'square', head ? 760 : 580); noise(0.04, 0.15, 2800, 900, 'bandpass'); },
       crash(v) { noise(0.28, 0.5 * v, 700, 90, 'lowpass'); tone(70, 0.2, 0.35 * v, 'sine', 40); },
+      // 入水 / 出水水花：宽带噪声下扫 + 低频闷响；stroke 为划水时的轻拍水声
+      splash(v) {
+        v = v || 1;
+        noise(0.42, 0.22 * v, 2600, 260, 'lowpass');
+        noise(0.24, 0.14 * v, 3600, 900, 'bandpass');
+        tone(120, 0.16, 0.08 * v, 'sine', 52);
+      },
+      stroke() { noise(0.14, 0.055, 1900, 420, 'bandpass'); },
       explode() { noise(1.0, 0.85, 900, 60, 'lowpass'); tone(90, 0.7, 0.55, 'sine', 28); noise(0.3, 0.45, 3800, 800, 'bandpass'); },
       firework(x, z, vol) {
         const g = NC.game;

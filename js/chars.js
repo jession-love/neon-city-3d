@@ -171,7 +171,7 @@
   const Q_GUN_LEVEL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   const _wHandQ = new THREE.Quaternion(), _wRootQ = new THREE.Quaternion(), _wMountQ = new THREE.Quaternion(), _wFingerQ = new THREE.Quaternion();
   const _wFootV = new THREE.Vector3();
-  const _AX_X = new THREE.Vector3(1, 0, 0), _AX_Z = new THREE.Vector3(0, 0, 1);
+  const _AX_X = new THREE.Vector3(1, 0, 0), _AX_Y = new THREE.Vector3(0, 1, 0), _AX_Z = new THREE.Vector3(0, 0, 1);
   // 握持手指弯曲量（弧度，按指节 1/2/3）：手枪单手握 / 长枪双手握 / 空手拳
   const GRIP = {
     pistol: {
@@ -599,6 +599,12 @@
         if (b) fingerBones.push({ bone: b, q: f.q, c: f.c });
       }
       const spineBone = tpl.spineName ? bones.get(tpl.spineName) : null;
+      // 游泳姿态骨骼：兼容 RPM 与 BIP 两套骨架
+      const SB = tpl.skel === 'rpm'
+        ? { la: 'LeftArm', ra: 'RightArm', lf: 'LeftForeArm', rf: 'RightForeArm', lu: 'LeftUpLeg', ru: 'RightUpLeg', ll: 'LeftLeg', rl: 'RightLeg', hd: 'Head', nk: 'Neck' }
+        : { la: 'Bip01_L_UpperArm', ra: 'Bip01_R_UpperArm', lf: 'Bip01_L_Forearm', rf: 'Bip01_R_Forearm', lu: 'Bip01_L_Thigh', ru: 'Bip01_R_Thigh', ll: 'Bip01_L_Calf', rl: 'Bip01_R_Calf', hd: 'Bip01_Head', nk: 'Bip01_Neck' };
+      const swimBones = {};
+      for (const k in SB) swimBones[k] = bones.get(SB[k]);
       const ctl = {
         holder: holder, root: root, bones: bones, mixer: mixer, mats: mats, meshes: meshes,
         height: targetH, model: look.model, scale: sc, skel: tpl.skel, handR: tpl.handR, handL: tpl.handL, _clips: tpl.clips,
@@ -606,8 +612,11 @@
         gun: null, gunKind: null, gunMount: null,
         gripMode: null, gripW: 0, _gripOn: false, lean: 0, leanW: 0,
         ik: true, ikY: 0, _footL: bones.get('LeftFoot') || bones.get('Bip01_L_Foot'), _footR: bones.get('RightFoot') || bones.get('Bip01_R_Foot'),
+        swimW: 0, swimPhase: 0, swimActive: false, swimMoving: false,
         // 握持姿势：'pistol' 单手握枪 / 'long' 双手长枪 / 'fist' 握拳 / null 放松
         setGrip: function (m) { this.gripMode = m || null; },
+        // 程序化游泳姿态：无专用动作片段，直接叠加划臂/打腿/抬头增量，退水时平滑淡出
+        setSwim: function (phase, moving) { this.swimActive = true; this.swimPhase = phase || 0; this.swimMoving = !!moving; },
         // 躯干前倾（弧度，奔跑时使用；平滑过渡）
         setLean: function (a) { this.lean = a || 0; },
         play: function (name, o) {
@@ -688,6 +697,38 @@
               _wFingerQ.setFromAxisAngle(tpl.leanAxis, this.leanW * tpl.leanSign);
               spineBone.quaternion.multiply(_wFingerQ);
             }
+          }
+          // 程序化游泳姿态：划臂 + 打腿 + 抬头，叠加在 idle 上，出入水平滑淡出
+          const swimTarget = this.swimActive ? 1 : 0;
+          if (Math.abs(this.swimW - swimTarget) > 0.0005) {
+            this.swimW += (swimTarget - this.swimW) * Math.min(1, dt * 8);
+            if (Math.abs(swimTarget - this.swimW) < 0.004) this.swimW = swimTarget;
+          }
+          if (this.swimW > 0.002) {
+            const w = this.swimW, ph = this.swimPhase, amp = this.swimMoving ? 1 : 0.3;
+            const s = Math.sin(ph), kick = Math.sin(ph * 2);
+            const addRot = function (b, ax, ang) {
+              if (!b) return;
+              _wFingerQ.setFromAxisAngle(ax, ang * w);
+              b.quaternion.multiply(_wFingerQ);
+            };
+            // 双臂交替前伸抱水，肩部外展；肘部朝前屈
+            addRot(swimBones.la, _AX_X, -0.95 - s * 0.72 * amp);
+            addRot(swimBones.ra, _AX_X, -0.95 + s * 0.72 * amp);
+            addRot(swimBones.la, _AX_Z, -0.26);
+            addRot(swimBones.ra, _AX_Z, 0.26);
+            addRot(swimBones.lf, _AX_X, -0.42 - Math.max(0, -s) * 0.55 * amp);
+            addRot(swimBones.rf, _AX_X, -0.42 - Math.max(0, s) * 0.55 * amp);
+            // 双腿交替小幅打水，膝向后屈
+            addRot(swimBones.lu, _AX_X, kick * 0.30 * amp);
+            addRot(swimBones.ru, _AX_X, -kick * 0.30 * amp);
+            addRot(swimBones.ll, _AX_X, 0.22 + Math.max(0, -kick) * 0.26 * amp);
+            addRot(swimBones.rl, _AX_X, 0.22 + Math.max(0, kick) * 0.26 * amp);
+            // 抬头换气、躯干随划水轻摆
+            addRot(swimBones.hd, _AX_X, -0.46);
+            addRot(swimBones.nk, _AX_X, -0.18);
+            if (spineBone) addRot(spineBone, _AX_Y, s * 0.10 * amp);
+            this.swimActive = false;  // 由主循环每帧续期，离开水时自动淡出
           }
           // 脚底 IK 锁地：取双脚最低点，平滑补偿骨盆高度，消除步态中的轻微陷地 / 悬空（跳跃 / 滑铲时关闭）
           if (this.ik && this._footL && this._footR && dt > 0) {

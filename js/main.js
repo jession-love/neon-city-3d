@@ -52,11 +52,13 @@
     ch: null, reloadT: 0, reloadMax: 0, bloom: 0, shootAnimT: 0, jumpAnimT: 0, gunKick: 0,
     sprinting: false, accelT: 1, landT: 0, slideT: 0, slideCd: 0, slideDx: 0, slideDz: 0,
     vaultT: 0, vaultT0: 0.42, vaultX0: 0, vaultZ0: 0, vaultX1: 0, vaultZ1: 0, inCover: false,
+    swimming: false, underwater: false, stamina: 100, swimT: 0, swimSplashT: 0,
     cfg: Object.assign({}, PLAYER_CFG),
   };
   const cam = NC.cam = { yaw: Math.PI / 2 - 0.3, pitch: 0.22, x: 0, y: 3, z: 0, dist: 0, manualT: 0, kickP: 0, kickY: 0 };
   let insideCell = null;   // 当前所在室内单元（null = 室外）
   let muzzleLight = null;
+  let swimRing = null;
 
   // ============================================================ 初始化
   function init() {
@@ -260,6 +262,16 @@
     muzzleLight = new THREE.PointLight(0xffb45a, 0, 18, 2);
     scene.add(muzzleLight);
 
+    // 游泳水面波纹圈：共享材质、单面，随玩家划水脉动，避免每帧新建材质触发着色器编译
+    swimRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.72, 0.92, 28),
+      new THREE.MeshBasicMaterial({ color: 0xa8ecff, transparent: true, opacity: 0.35, side: THREE.FrontSide, depthWrite: false, toneMapped: false })
+    );
+    swimRing.rotation.x = -Math.PI / 2;
+    swimRing.visible = false;
+    swimRing.layers.set(2);
+    scene.add(swimRing);
+
     // 玩家角色（骨骼蒙皮模型；加载失败时回退到程序化人物）
     player.mesh = null; player.ch = null;
     rebuildPlayerMesh();
@@ -426,6 +438,7 @@
     if ($('hud')) $('hud').classList.remove('hidden');
     G.radio = 0; G.panelOpen = false; G.wheelOpen = false; G.phoneOpen = false; G.jobBoardOpen = false; G.econOpen = false; G.lmBoardOpen = false; G.foodBuff = 0; G.homieMode = 'follow'; G.peakWanted = 0; G.bribed = false; player.rollT = 0; player.rollCd = 0;
     player.slideT = 0; player.slideCd = 0; player.vaultT = 0; player.landT = 0; player.inCover = false; player.sprinting = false; player.accelT = 1; G.camMode = 0;
+    player.swimming = false; player.underwater = false; player.stamina = 100; player.swimT = 0; player.swimSplashT = 0;
     G.search = false; G.lostT = 0; G.roadblockT = 0; G.dropT = 0; G.bustT = 0; G.bustNotified = false;
     homieStopT = 0; homieRefreshCd = 0;
     navCache = null;
@@ -861,7 +874,104 @@
     return null;
   }
 
+  // ============================================================ 游泳（湘江 / 梅溪湖 / 湖泊）
+  const WATER_Y = 0.012;
+  function enterWater() {
+    if (player.swimming) return;
+    player.swimming = true; player.underwater = false;
+    player.vy = 0; player.jump = false; player.aiming = false;
+    player.slideT = 0; player.vaultT = 0; player.rollT = 0; player.jumpAnimT = 0; player.landT = 0;
+    player.inCover = false; player.sprinting = false;
+    player.y = -0.02; player.swimT = 0; player.swimSplashT = 0;
+    player.mesh.rotation.set(0, player.angle, 0);
+    if (NC.particles) NC.particles.ring(player.x, WATER_Y + 0.05, player.z, 0.62, 0.88, 1, 18);
+    if (NC.audio && NC.audio.splash) NC.audio.splash(1);
+    notify('已入水 · WASD 划水 / Shift 加速 / Space 上浮 / C 下潜', '#8ee9ff');
+  }
+  function exitWater() {
+    if (!player.swimming) return;
+    player.swimming = false; player.underwater = false;
+    if (swimRing) swimRing.visible = false;
+    player.y = insideCell ? 0.035 : NC.groundH(player.x, player.z);
+    player.vy = 0; player.stamina = Math.max(player.stamina, 55);
+    player.mesh.rotation.set(0, player.angle, 0);
+    if (player.ch) {
+      player.ch.swimActive = false; player.ch.ik = true; player.ch.setLean(0);
+      player.ch.play('land', { once: true, restart: true, fade: 0.08, speed: 1.5 }); player.jumpAnimT = 0.14;
+    }
+    if (NC.particles) NC.particles.ring(player.x, WATER_Y + 0.05, player.z, 0.55, 0.82, 0.98, 10);
+    if (NC.audio && NC.audio.splash) NC.audio.splash(0.55);
+  }
+  function updatePlayerSwim(dt) {
+    const f = { x: Math.sin(cam.yaw), z: Math.cos(cam.yaw) };
+    const r = { x: -Math.cos(cam.yaw), z: Math.sin(cam.yaw) };
+    let mx = 0, mz = 0;
+    if (I.keys.KeyW || I.keys.ArrowUp) { mx += f.x; mz += f.z; }
+    if (I.keys.KeyS || I.keys.ArrowDown) { mx -= f.x; mz -= f.z; }
+    if (I.keys.KeyD || I.keys.ArrowRight) { mx += r.x; mz += r.z; }
+    if (I.keys.KeyA || I.keys.ArrowLeft) { mx -= r.x; mz -= r.z; }
+    const ml = Math.hypot(mx, mz), moving = ml > 0.01;
+    const sprint = (I.keys.ShiftLeft || I.keys.ShiftRight) && player.stamina > 4 && moving;
+    player.sprinting = sprint;
+    const dive = !!I.keys.KeyC || !!I.keys.ControlLeft || !!I.keys.ControlRight;
+    const rise = !!I.keys.Space;
+    // 体力：冲刺划水消耗，普通划水微耗，漂浮恢复
+    if (sprint) player.stamina = Math.max(0, player.stamina - 20 * dt);
+    else player.stamina = Math.min(100, player.stamina + (moving ? 1.5 : 18) * dt);
+    const sp = sprint ? 5.4 : (player.stamina <= 1 ? 2.1 : 3.2);
+    if (moving) {
+      mx /= ml; mz /= ml;
+      const nx = player.x + mx * sp * dt, nz = player.z + mz * sp * dt;
+      // 水中只受建筑 / 桥墩与地图边界约束，可自由游向岸边
+      if (!NC.hitAABB(nx, player.z, 0.45)) player.x = nx;
+      if (!NC.hitAABB(player.x, nz, 0.45)) player.z = nz;
+      const B = NC.BOUNDS;
+      player.x = NC.clamp(player.x, B.x0, B.x1); player.z = NC.clamp(player.z, B.z0, B.z1);
+      player.angle = NC.angleTo(player.angle, Math.atan2(mx, mz), dt * 8);
+      player.swimT += dt * (sprint ? 9.5 : 6.4);
+      player.speed = sp;
+      player.swimSplashT -= dt;
+      if (player.swimSplashT <= 0 && !player.underwater && NC.particles) {
+        player.swimSplashT = sprint ? 0.22 : 0.42;
+        NC.particles.impact(player.x - mx * 0.5, WATER_Y + 0.04, player.z - mz * 0.5, 0, 0.4, 0, [0.65, 0.9, 1], false);
+        if (NC.audio && NC.audio.stroke) NC.audio.stroke();
+      }
+    } else { player.speed = 0; player.swimT += dt * 1.8; }
+    // 浮力 / 下潜：Space 上浮，C / Ctrl 下潜
+    const targetY = dive ? -1.35 : (rise ? 0.16 : -0.02);
+    player.y += (targetY - player.y) * Math.min(1, dt * 4.5);
+    player.underwater = dive && player.y < -0.45;
+    player.vy = 0; player.jump = false; player.aiming = false; player.fireT = Math.max(0, player.fireT - dt);
+    // 游到陆地 / 桥面自动上岸
+    if (!NC.inWater(player.x, player.z)) { exitWater(); return; }
+    const pitch = dive ? 0.95 : 1.15;
+    const bob = Math.sin(player.swimT * 0.65) * (moving ? 0.05 : 0.025);
+    const roll = Math.sin(player.swimT) * (moving ? 0.045 : 0.015);
+    player.mesh.position.set(player.x, player.y + bob, player.z);
+    player.mesh.rotation.set(pitch, player.angle, roll, 'YXZ');
+    player.mesh.visible = !G.camClose;
+    if (swimRing) {
+      swimRing.visible = !player.underwater;
+      swimRing.position.set(player.x, WATER_Y + 0.03, player.z);
+      const s = 0.92 + Math.sin(player.swimT * 1.3) * 0.08 + (moving ? 0.12 : 0);
+      swimRing.scale.set(s, s, s);
+    }
+    if (player.ch) {
+      player.ch.ik = false; player.ch.setLean(0);
+      player.ch.play('idle', { fade: 0.2 });
+      player.ch.setSwim(player.swimT, moving);
+    } else NC.poseHuman(player.mesh, player.swimT, 0, {});
+  }
+
   function updatePlayerFoot(dt) {
+    const wet = !insideCell && !!NC.inWater(player.x, player.z);
+    if (wet && !player.swimming) enterWater();
+    else if (!wet && player.swimming) exitWater();
+    if (player.swimming) {
+      if (G.panelOpen) { player.speed = 0; player.mesh.position.set(player.x, player.y, player.z); return; }
+      updatePlayerSwim(dt);
+      return;
+    }
     if (G.panelOpen) {
       player.aiming = false; player.speed = 0;
       if (player.ch) player.ch.play('idle', { fade: 0.15 }); else NC.poseHuman(player.mesh, player.phase, 0, {});
@@ -1188,7 +1298,7 @@
         NC.audio.reloadDone();
         player.bloom = 0;
       }
-    } else if (k !== 'fist' && player.mag[k] === 0 && player.ammo[k] > 0 && player.fireT <= 0 && G.state === 'play' && player.onFoot) {
+    } else if (k !== 'fist' && player.mag[k] === 0 && player.ammo[k] > 0 && player.fireT <= 0 && G.state === 'play' && player.onFoot && !player.swimming) {
       startReload();
     }
     if (muzzleLight) { if (muzzleLight.intensity > 0.05) muzzleLight.intensity *= Math.exp(-dt * 30); else muzzleLight.intensity = 0; }
@@ -1603,7 +1713,7 @@
       c.driver = 'none'; c.throttle = 0; c.brake = 0; c.steerInput = 0; c.handbrake = true; c.ai = null;
       player.car = null;
     }
-    player.onFoot = true; player.hp = 0;
+    player.onFoot = true; player.hp = 0; player.swimming = false; player.underwater = false;
     player.mesh.visible = true; player.mesh.position.set(player.x, player.y, player.z);
     player.mesh.rotation.set(0, player.angle, 0);
     if (player.ch) player.ch.play('death1', { once: true, restart: true, fade: 0.08, speed: 1.15, hold: 1.55 });   // 定格在倒地姿势（片段末尾会自己站起来）
@@ -1619,6 +1729,7 @@
     exitInterior(true);
     player.money = Math.floor(player.money * 0.85);
     player.hp = 100; player.onFoot = true; player.car = null; player.vy = 0; player.speed = 0; player.hitCd = 0; player.regenT = 0;
+    player.swimming = false; player.underwater = false; player.stamina = 100;
     const sp = W().spawn || { x: -250, z: 144, angle: -Math.PI / 2 };
     player.x = sp.x; player.z = sp.z; player.y = NC.groundH(sp.x, sp.z); player.angle = sp.angle;
     player.mesh.visible = true; player.mesh.rotation.set(0, player.angle, 0);
@@ -1721,6 +1832,7 @@
     if (G.wheelOpen) toggleWheel(false);
     player.x = cell.entry.x; player.z = cell.entry.z; player.y = 0.035; player.vy = 0; player.speed = 0;
     player.angle = Math.PI; player.aiming = false; player.jump = false; player.punchT = 0;
+    player.swimming = false; player.underwater = false;
     cam.yaw = Math.PI; cam.pitch = 0.14; cam.manualT = 0; cam.kickP = 0; cam.kickY = 0;
     snapCamera();
     NC.audio.ui();
@@ -2359,6 +2471,7 @@
       best.driver = 'player'; best.ai = null; best.handbrake = false; best.brake = 0; best.throttle = 0; best.reverse = false; best.copOut = false;
       if (best.type === 'sport' && NC.Assets3D) NC.Assets3D.upgradeSport(best);
       player.car = best; player.onFoot = false; player.aiming = false; player.mesh.visible = false;
+      player.swimming = false; player.underwater = false; player.mesh.rotation.set(0, player.angle, 0);
       cam.yaw = best.angle; cam.pitch = 0.2; cam.manualT = 0;
       snapCamera();
     } else {
@@ -2380,6 +2493,7 @@
     if (NC.inWater(player.x, player.z)) { player.x = NC.clamp(c.x, B.x0, B.x1); player.z = NC.clamp(c.z, B.z0, B.z1); }
     player.y = NC.groundH(player.x, player.z); player.vy = 0;
     player.onFoot = true; player.car = null; player.mesh.visible = true; player.angle = c.angle;
+    player.swimming = false; player.underwater = false; player.mesh.rotation.set(0, player.angle, 0);
     player.mesh.position.set(player.x, player.y, player.z);
     c.vx *= 0.25; c.vz *= 0.25;
     if (!force) notify('下车', '#9fe8ff');
@@ -3539,12 +3653,13 @@
       const homieN = G.peds.filter(p => p.homie && !p.dead).length;
       const canRecruit = G.state === 'play' && !G.panelOpen && homieN < (NC.Jobs ? NC.Jobs.homieCap() : 4) ? recruitablePeds(18).length : 0;
       const lmh = G.state === 'play' && !G.panelOpen && NC.Landmarks ? NC.Landmarks.hint() : null;
-      $('modeTag').textContent = G.bustT > 0 ? '举手投降中 · ' + Math.max(0, 3 - G.bustT).toFixed(1) + ' 秒'
+      $('modeTag').textContent = player.swimming ? (player.underwater ? '潜水中 · 按 Space 上浮' : '游泳中 · WASD 划水 / Shift 加速 / C 下潜')
+        : G.bustT > 0 ? '举手投降中 · ' + Math.max(0, 3 - G.bustT).toFixed(1) + ' 秒'
         : G.search ? '警方搜索区域 · 避开警力加速消星'
         : G.wanted > 0 && G.stealth ? '藏匿中 · 热度 ' + Math.round(Math.max(0, G.heat))
         : canRecruit ? '按 H · 收编小弟（附近 ' + canRecruit + ' 人）' : lmh ? lmh.hint : nd ? '按 E · 进入' + nd.short : ns ? '按 E · ' + ns.name : '步行';
       $('speedNum').textContent = Math.round(player.speed * 3.6);
-      $('carName').textContent = nd ? '入口 · ' + nd.name : ns ? '商店 · ' + ns.name : '步行';
+      $('carName').textContent = player.swimming ? '游泳 · 湘江' : nd ? '入口 · ' + nd.name : ns ? '商店 · ' + ns.name : '步行';
     }
     const wpn = WEAPONS[player.weapon];
     $('weaponName').textContent = wpn.name + (player.reloadT > 0 ? ' · 换弹中' : '');
@@ -3598,8 +3713,19 @@
     const de = $('district'); if (de) de.textContent = insideCell ? '室内 · ' + insideCell.name : districtName(G.focusX(), G.focusZ());
     const ei = $('envInfo');
     if (ei && NC.Env) { const lb = NC.Env.label(); if (lb !== envLabelCache) { envLabelCache = lb; ei.textContent = lb; } }
+    const sh = $('swimHud');
+    if (sh) {
+      sh.classList.toggle('hidden', !player.swimming || G.state !== 'play');
+      if (player.swimming) {
+        const sf = $('swimFill'); if (sf) sf.style.width = NC.clamp(player.stamina, 0, 100).toFixed(0) + '%';
+        const ss = $('swimState'); if (ss) ss.textContent = player.underwater ? '潜水中' : player.sprinting ? '加速划水' : '水面划行';
+        const uw = $('underwater'); if (uw) uw.classList.toggle('on', player.underwater);
+      } else {
+        const uw = $('underwater'); if (uw) uw.classList.remove('on');
+      }
+    }
     const cr = $('cross');
-    cr.classList.toggle('on', player.onFoot && G.state === 'play' && !insideCell);
+    cr.classList.toggle('on', player.onFoot && G.state === 'play' && !insideCell && !player.swimming);
     cr.classList.toggle('reloading', player.reloadT > 0);
     cr.style.setProperty('--gap', (5 + player.bloom * 9 + (player.speed > 5 ? 6 : player.speed > 0.5 ? 2.5 : 0) + (player.aiming ? -1.5 : 0)).toFixed(1) + 'px');
     const hm = $('hitmark');
